@@ -24,6 +24,7 @@ import {
   type ColorElegido,
 } from './casco-catalog.ts';
 import {
+  cascoFitSystemPalette,
   defaultCasco,
   defaultTaco,
   FONT_DEFAULT,
@@ -99,6 +100,10 @@ export type DisenoSitio = {
   material: 'Tela' | 'Cuero' | 'Softshell' | 'Print';
   /** Sin talle = el cliente lo define con el taller. */
   talle?: { cm: number; pulgadas: string; talleUS: string };
+  /** Fit system (soporte de nuca con ruedita). Falta en solicitudes viejas. */
+  fitSystem?: boolean;
+  /** Color de la tela del Fit system, de la paleta del casquete. */
+  colorFitSystem?: ColorSitio;
   /**
    * Con Print los colores de casquete, visera, banda, bajo visera y tira
    * siguen viniendo, pero no significan nada: el color lo pone la imagen.
@@ -300,6 +305,7 @@ export function mapearCasco(
       avisos,
     ),
     talle: talleDelSitio(diseno.talle, avisos),
+    ...(diseno.fitSystem === true ? { fitSystem: true } : {}),
     disenoImagen: imagenes[0] || '',
     disenoImagenes: imagenes,
   };
@@ -331,6 +337,13 @@ export function mapearCasco(
     if (visera === 'argentine')
       config.colores.peakBand = colorPorHex(palette, c.bandaVisera, 'Banda de visera', avisos);
   }
+  if (config.fitSystem && diseno.colorFitSystem)
+    config.colores.fitSystem = colorPorHex(
+      cascoFitSystemPalette(config.material),
+      diseno.colorFitSystem,
+      'Fit system',
+      avisos,
+    );
   const b = diseno.bordado;
   const posIniciales = POSICIONES[b.posicionIniciales];
   const posLogo = POSICIONES[b.posicionLogo];

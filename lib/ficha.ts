@@ -412,6 +412,7 @@ function configuredVisuals(
     pushChosen(L('Tira de visera', 'Peak strip'), c.colores.peakStrip);
     pushChosen(L('Correaje', 'Harness'), c.colores.strap);
     pushChosen(L('Tapones', 'Airholes'), c.colores.airholes);
+    if (c.fitSystem) pushChosen('Fit system', c.colores.fitSystem);
     pushChosen(L('Logo Iconic', 'Iconic logo'), c.logoIconic);
     const printUrl = cascoPrintUrl(c);
     if (printUrl) {

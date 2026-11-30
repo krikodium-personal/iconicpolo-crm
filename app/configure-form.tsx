@@ -47,6 +47,7 @@ import {
   RODILLERA_TIPOS,
   cascoCanEnableKind,
   cascoFreeSlots,
+  cascoFitSystemPalette,
   cascoPalette,
   changeCascoMaterial,
   changeCascoVisera,
@@ -935,6 +936,41 @@ function CascoConfiguratorNew({
           ]}
         />
       </Field>
+      <Field label="Fit system">
+        <Pick
+          label="Fit system"
+          value={value.fitSystem ? 'con' : 'sin'}
+          onChange={(v) => {
+            const { fitSystem: _color, ...colores } = value.colores;
+            onChange(
+              v === 'con'
+                ? {
+                    ...value,
+                    fitSystem: true,
+                    colores: {
+                      ...colores,
+                      fitSystem: firstCascoColor(
+                        cascoFitSystemPalette(value.material),
+                      ),
+                    },
+                  }
+                : { ...value, fitSystem: undefined, colores },
+            );
+          }}
+          options={[
+            { value: 'sin', label: 'Sin fit system' },
+            { value: 'con', label: 'Con fit system' },
+          ]}
+        />
+      </Field>
+      {value.fitSystem ? (
+        <CatalogColorPicker
+          label="Color del fit system *"
+          paletteId={cascoFitSystemPalette(value.material)}
+          value={value.colores.fitSystem}
+          onChange={(color) => onChange(setCascoColor(value, 'fitSystem', color))}
+        />
+      ) : null}
       <Field label="Imágenes de referencia del diseño" wide>
         <Photos
           value={configDesignPhotos('casco', value)}

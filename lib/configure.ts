@@ -1254,7 +1254,20 @@ export type CascoColores = {
   peakStrip?: ColorElegido;
   strap?: ColorElegido;
   airholes: ColorElegido;
+  /**
+   * Tela del Fit system (la parte ovalada y las dos tiras): sale de la paleta
+   * del casquete, ver `cascoFitSystemPalette`. Sólo con `fitSystem`.
+   */
+  fitSystem?: ColorElegido;
 };
+
+/**
+ * Paleta del color del Fit system: la del casquete, como en el sitio. Con
+ * Print el casquete no tiene color propio y el sitio ofrece la de Tela.
+ */
+export function cascoFitSystemPalette(material: CascoMaterialTipo) {
+  return material === 'prints' ? CASCO_PALETTE_IDS.cloth : material;
+}
 
 export type CascoSlotKind = 'iniciales' | 'bandera' | 'logoPropio';
 
@@ -1299,6 +1312,11 @@ export type CascoConfigV2 = {
     colorHilo: ColorElegido;
   };
   talle: CascoTalle | '';
+  /**
+   * Fit system: soporte de nuca con ruedita de ajuste. Accesorio opcional y
+   * sin cargo (desde el 2026-11-29); los cascos anteriores no lo traen.
+   */
+  fitSystem?: boolean;
   disenoImagen: string;
   disenoImagenes: string[];
 };
@@ -1476,6 +1494,7 @@ export function changeCascoMaterial(
       colores: {
         strap: config.colores.strap,
         airholes: config.colores.airholes,
+        ...fitSystemAlCambiar(config, material),
       },
     };
   }
@@ -1491,8 +1510,16 @@ export function changeCascoMaterial(
       peakBand: config.visera === 'argentine' ? fabric.peakBand : undefined,
       strap: config.colores.strap,
       airholes: config.colores.airholes,
+      ...fitSystemAlCambiar(config, material),
     },
   };
+}
+
+/** Al cambiar de material cambia la paleta: el Fit system arranca en su primer color. */
+function fitSystemAlCambiar(config: CascoConfigV2, material: CascoMaterialTipo) {
+  return config.colores.fitSystem
+    ? { fitSystem: firstCascoColor(cascoFitSystemPalette(material)) }
+    : {};
 }
 
 export function changeCascoVisera(
@@ -1843,6 +1870,12 @@ function parseCascoV2(raw: unknown): CascoConfigV2 {
       );
     }
   }
+  if (b.fitSystem === true && coloresRaw.fitSystem)
+    colores.fitSystem = parseChosenColor(
+      coloresRaw.fitSystem,
+      cascoFitSystemPalette(material),
+      'Color del fit system',
+    );
   const config: CascoConfigV2 = {
     version: 2,
     modelo: oneOf(b.modelo, ['h1', 'standard'], 'Modelo'),
@@ -1858,6 +1891,7 @@ function parseCascoV2(raw: unknown): CascoConfigV2 {
       'Logo Iconic',
     ),
     talle: parseCascoTalle(b.talle),
+    ...(b.fitSystem === true ? { fitSystem: true } : {}),
     disenoImagen: disenoImagenes[0] || '',
     disenoImagenes,
   };
@@ -2409,6 +2443,10 @@ export function stockKey(kind: ConfiguredKind, raw: ProductConfig) {
         : {}),
       strap: colorRef(c.colores.strap),
       airholes: colorRef(c.colores.airholes),
+      // Sólo si lo lleva, por lo mismo: no cambiar la clave del stock ya cargado.
+      ...(c.fitSystem
+        ? { fitSystem: c.colores.fitSystem ? colorRef(c.colores.fitSystem) : true }
+        : {}),
     });
   }
   return JSON.stringify({
@@ -2789,6 +2827,14 @@ export function configLabels(
         : lang === 'en'
           ? 'Not selected'
           : 'Sin elegir';
+    labels[key('Fit system', 'Fit system')] = c.fitSystem
+      ? [
+          lang === 'en' ? 'Yes' : 'Sí',
+          c.colores.fitSystem ? cascoChosenColorName(c.colores.fitSystem, lang) : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : 'No';
     if (c.iniciales) {
       labels[key('Iniciales', 'Initials')] =
         `${c.iniciales.texto} · ${inicialesMm(c.iniciales.posicion, c.iniciales.tamano)} mm`;

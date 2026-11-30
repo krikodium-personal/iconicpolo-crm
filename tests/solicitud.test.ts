@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { cascoPalette, CASCO_PALETTE_IDS } from '../lib/casco-catalog.ts';
-import { FONT_DEFAULT, parseCasco } from '../lib/configure.ts';
+import { configLabels, FONT_DEFAULT, parseCasco, stockKey } from '../lib/configure.ts';
 import {
   mapearCasco,
   notasDeCliente,
@@ -251,4 +251,57 @@ test('el club y el país del cliente quedan para su ficha de contacto', () => {
   // Sin esos datos no deja una ficha con separadores sueltos.
   assert.equal(notasDeCliente({ ...cliente, club: '', country: '' }), '');
   assert.equal(notasDeCliente({ ...cliente, country: '' }), 'Club: El Picaflor');
+});
+
+test('el fit system del sitio llega al casco con su color y pasa el parser', () => {
+  const { config, avisos } = mapearCasco(
+    diseno({
+      fitSystem: true,
+      colorFitSystem: colorSitio(softshell[2].hex, softshell[2].nombre),
+    }),
+  );
+  assert.deepEqual(avisos, []);
+  assert.equal(config.fitSystem, true);
+  assert.equal(config.colores.fitSystem?.palette, 'softshell');
+  assert.equal(config.colores.fitSystem?.position, softshell[2].position);
+  const parsed = parseCasco(config);
+  assert.equal(parsed.fitSystem, true);
+  assert.deepEqual(parsed.colores.fitSystem, config.colores.fitSystem);
+  assert.equal(configLabels('casco', config)['Fit system'], `Sí · ${softshell[2].nombre}`);
+});
+
+test('con Print el color del fit system sale de la paleta de Tela', () => {
+  const tela = cascoPalette('cloth');
+  const { config } = mapearCasco(
+    diseno({
+      material: 'Print',
+      fitSystem: true,
+      colorFitSystem: colorSitio(tela[0].hex, tela[0].nombre),
+    }),
+  );
+  assert.equal(config.colores.fitSystem?.palette, 'cloth');
+});
+
+test('el color del fit system cambia la clave de stock', () => {
+  const a = mapearCasco(
+    diseno({ fitSystem: true, colorFitSystem: colorSitio(softshell[0].hex, softshell[0].nombre) }),
+  ).config;
+  const b = mapearCasco(
+    diseno({ fitSystem: true, colorFitSystem: colorSitio(softshell[2].hex, softshell[2].nombre) }),
+  ).config;
+  assert.notEqual(stockKey('casco', a), stockKey('casco', b));
+});
+
+test('sin fit system el casco queda igual que antes', () => {
+  const { config } = mapearCasco(diseno());
+  assert.equal('fitSystem' in config, false);
+  assert.equal('fitSystem' in parseCasco(config), false);
+  assert.equal(configLabels('casco', config)['Fit system'], 'No');
+});
+
+test('el fit system cambia la clave de stock sólo si lo lleva', () => {
+  const sin = mapearCasco(diseno()).config;
+  const con = mapearCasco(diseno({ fitSystem: true })).config;
+  assert.notEqual(stockKey('casco', sin), stockKey('casco', con));
+  assert.ok(!stockKey('casco', sin).includes('fitSystem'));
 });
