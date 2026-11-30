@@ -34,6 +34,7 @@ import {
   type ProductConfig,
 } from './configure.ts';
 import { PRINTS_CATALOGO } from './print-catalogo.ts';
+import { banderaPorCodigo } from './banderas.ts';
 import {
   TACO_FLEX,
   TACO_INICIALES_MAX,
@@ -129,6 +130,9 @@ export type DisenoSitio = {
     posicionLogo: 'izquierda' | 'atras';
     tamanoLogo: 'Chico' | 'Mediano' | 'Grande';
     hiloLogo: ColorSitio;
+    /** En el lugar del logo puede venir una bandera (código, ver lib/banderas.ts). */
+    tipoLogo?: 'logo' | 'bandera';
+    bandera?: string;
   };
   isologo: ColorSitio;
   logoDataUrl?: string;
@@ -361,7 +365,25 @@ export function mapearCasco(
       tipografia: tipografiaDelSitio(b.tipografia, avisos),
     };
   }
-  if (b.conLogo) {
+  const banderaSitio =
+    b.conLogo && b.tipoLogo === 'bandera' ? banderaPorCodigo(b.bandera || '') : undefined;
+  if (b.conLogo && b.tipoLogo === 'bandera') {
+    if (!banderaSitio) {
+      avisos.push(
+        `Bandera: el cliente eligió «${b.bandera}» en el sitio y el CRM no la tiene. Elegila a mano.`,
+      );
+    } else if (config.iniciales && posLogo === posIniciales) {
+      avisos.push(
+        `La solicitud trae las iniciales y la bandera en el mismo lugar, que el CRM no permite. Quedaron las iniciales: la bandera (${banderaSitio.es}) hay que ubicarla a mano.`,
+      );
+    } else {
+      config.bandera = {
+        posicion: posLogo,
+        pais: banderaSitio.es,
+        tamano: TAMANOS[b.tamanoLogo],
+      };
+    }
+  } else if (b.conLogo) {
     // El sitio ya no deja poner las dos cosas en el mismo lugar: al mover una,
     // la otra se va a la ubicación libre. Esto queda como red por si llega una
     // solicitud vieja o un payload armado a mano, que el CRM rechazaría.

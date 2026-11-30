@@ -89,6 +89,10 @@ export {
   type ColorElegido,
 } from './casco-catalog.ts';
 
+/**
+ * Países para la bandera del casco. Incluye los territorios y las naciones del
+ * Reino Unido que ofrece el sitio (ver lib/banderas.ts), además de los países.
+ */
 export const COUNTRIES = [
   'Afganistán',
   'Albania',
@@ -110,6 +114,7 @@ export const COUNTRIES = [
   'Bélgica',
   'Belice',
   'Benín',
+  'Bermudas',
   'Bielorrusia',
   'Birmania',
   'Bolivia',
@@ -146,6 +151,7 @@ export const COUNTRIES = [
   'El Salvador',
   'Emiratos Árabes Unidos',
   'Eritrea',
+  'Escocia',
   'Eslovaquia',
   'Eslovenia',
   'España',
@@ -157,27 +163,43 @@ export const COUNTRIES = [
   'Fiyi',
   'Francia',
   'Gabón',
+  'Gales',
   'Gambia',
   'Georgia',
   'Ghana',
+  'Gibraltar',
   'Granada',
   'Grecia',
+  'Groenlandia',
+  'Guadalupe',
+  'Guam',
   'Guatemala',
+  'Guayana Francesa',
   'Guinea',
-  'Guinea-Bisáu',
   'Guinea Ecuatorial',
+  'Guinea-Bisáu',
   'Guyana',
   'Haití',
   'Honduras',
+  'Hong Kong',
   'Hungría',
   'India',
   'Indonesia',
+  'Inglaterra',
   'Irak',
   'Irán',
   'Irlanda',
+  'Irlanda del Norte',
   'Islandia',
+  'Islas Caimán',
+  'Islas Malvinas',
+  'Islas Marianas del Norte',
   'Islas Marshall',
+  'Islas Pitcairn',
   'Islas Salomón',
+  'Islas Turcas y Caicos',
+  'Islas Vírgenes Británicas',
+  'Islas Vírgenes de los Estados Unidos',
   'Israel',
   'Italia',
   'Jamaica',
@@ -187,6 +209,7 @@ export const COUNTRIES = [
   'Kenia',
   'Kirguistán',
   'Kiribati',
+  'Kosovo',
   'Kuwait',
   'Laos',
   'Lesoto',
@@ -197,6 +220,7 @@ export const COUNTRIES = [
   'Liechtenstein',
   'Lituania',
   'Luxemburgo',
+  'Macao',
   'Macedonia del Norte',
   'Madagascar',
   'Malasia',
@@ -213,6 +237,7 @@ export const COUNTRIES = [
   'Mónaco',
   'Mongolia',
   'Montenegro',
+  'Montserrat',
   'Mozambique',
   'Namibia',
   'Nauru',
@@ -220,18 +245,23 @@ export const COUNTRIES = [
   'Nicaragua',
   'Níger',
   'Nigeria',
+  'Niue',
   'Noruega',
+  'Nueva Caledonia',
   'Nueva Zelanda',
   'Omán',
   'Países Bajos',
   'Pakistán',
   'Palaos',
+  'Palestina',
   'Panamá',
   'Papúa Nueva Guinea',
   'Paraguay',
   'Perú',
+  'Polinesia Francesa',
   'Polonia',
   'Portugal',
+  'Puerto Rico',
   'Reino Unido',
   'República Centroafricana',
   'República Checa',
@@ -262,6 +292,7 @@ export const COUNTRIES = [
   'Suiza',
   'Surinam',
   'Tailandia',
+  'Taiwán',
   'Tanzania',
   'Tayikistán',
   'Timor Oriental',
@@ -830,7 +861,7 @@ export const REFERENCE_PHOTO_GROUPS: Record<ConfiguredKind, PricedGroup[]> = {
       id: 'modelo',
       label: 'Opción base',
       options: [
-        { id: 'modelo_h1', label: 'H1 homologado' },
+        { id: 'modelo_h1', label: 'ICONIX homologado' },
         { id: 'modelo_standard', label: 'Standard sin homologar' },
       ],
     },
@@ -934,7 +965,7 @@ export const PRICED_GROUPS: Record<ConfiguredKind, PricedGroup[]> = {
       id: 'modelo',
       label: 'Modelo',
       options: [
-        { id: 'modelo_h1', label: 'H1 homologado' },
+        { id: 'modelo_h1', label: 'ICONIX homologado' },
         { id: 'modelo_standard', label: 'Standard sin homologar' },
       ],
     },
@@ -1304,6 +1335,8 @@ export type CascoConfigV2 = {
   bandera?: {
     posicion: CascoPosicion;
     pais: string;
+    /** Tamaño elegido en el sitio. Las banderas cargadas antes no lo traen. */
+    tamano?: CascoTamano;
   };
   logoPropio?: {
     posicion: CascoPosicion;
@@ -1931,7 +1964,13 @@ function parseCascoV2(raw: unknown): CascoConfigV2 {
       throw new Error('Seleccioná el país de la bandera.');
     const posicion = parseCascoPosicion(rawBandera.posicion, 'bandera');
     occupyCascoSlot(slots, 'bandera', posicion);
-    config.bandera = { posicion, pais };
+    config.bandera = {
+      posicion,
+      pais,
+      ...(rawBandera.tamano
+        ? { tamano: oneOf(rawBandera.tamano, ['S', 'M', 'L'] as const, 'Tamaño de la bandera') }
+        : {}),
+    };
   }
   if (b.logoPropio) {
     const rawLogo = b.logoPropio as Record<string, unknown>;
@@ -2770,8 +2809,8 @@ export function configLabels(
     labels[key('Modelo', 'Model')] =
       c.modelo === 'h1'
         ? lang === 'en'
-          ? 'Certified H1'
-          : 'H1 homologado'
+          ? 'ICONIX Certified'
+          : 'ICONIX homologado'
         : lang === 'en'
           ? 'Standard uncertified'
           : 'Standard sin homologar';
@@ -2849,7 +2888,9 @@ export function configLabels(
       labels[key('Tipografía', 'Typography')] = fontName(c.iniciales.tipografia);
     }
     if (c.bandera) {
-      labels[key('Bandera', 'Flag')] = c.bandera.pais;
+      labels[key('Bandera', 'Flag')] = c.bandera.tamano
+        ? `${c.bandera.pais} · ${{ S: lang === 'en' ? 'Small' : 'Chico', M: lang === 'en' ? 'Medium' : 'Mediano', L: lang === 'en' ? 'Large' : 'Grande' }[c.bandera.tamano]}`
+        : c.bandera.pais;
       labels[key('Ubicación bandera', 'Flag placement')] = posicionLabel(
         c.bandera.posicion,
         lang,
@@ -2875,8 +2916,8 @@ export function configLabels(
   labels[key('Modelo', 'Model')] =
     c.modelo === 'h1'
       ? lang === 'en'
-        ? 'Certified H1'
-        : 'H1 homologado'
+        ? 'ICONIX Certified'
+        : 'ICONIX homologado'
       : lang === 'en'
         ? 'Standard uncertified'
         : 'Standard sin homologar';

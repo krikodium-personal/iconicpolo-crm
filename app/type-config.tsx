@@ -113,7 +113,7 @@ export function TypeCards({
                 : kind === 'rodillera' && premium
                   ? `Standard ${formatMoney(product.price, data.currency)} · Premium ${formatMoney(product.price + premium.price, data.currency)}`
                   : kind === 'casco' && h1
-                    ? `Standard ${formatMoney(product.price, data.currency)} · H1 ${formatMoney(product.price + h1.price, data.currency)}`
+                    ? `Standard ${formatMoney(product.price, data.currency)} · ICONIX ${formatMoney(product.price + h1.price, data.currency)}`
                     : kind === 'bota' && botaExtras.some(Boolean)
                       ? BOTA_MODELOS.map((modelo) => {
                           const extra =
@@ -376,7 +376,7 @@ export function TypeConfigForm({
         {kind === 'rodillera'
           ? 'Standard y Premium tienen su propio costo y precio de lista. Iniciales y bordado se suman a ese valor.'
           : kind === 'casco'
-            ? 'H1 homologado y Standard sin homologar tienen su propio costo y precio de lista. El resto de las variantes se suma a ese valor.'
+            ? 'ICONIX y Standard sin homologar tienen su propio costo y precio de lista. El resto de las variantes se suma a ese valor.'
             : kind === 'bota'
               ? 'Cada modelo de bota tiene su costo y precio de lista por talle estándar. Hacerla a medida y el resto de los adicionales se suman a ese valor.'
               : kind === 'taco'

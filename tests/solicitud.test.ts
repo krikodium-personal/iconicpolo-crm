@@ -305,3 +305,33 @@ test('el fit system cambia la clave de stock sólo si lo lleva', () => {
   assert.notEqual(stockKey('casco', sin), stockKey('casco', con));
   assert.ok(!stockKey('casco', sin).includes('fitSystem'));
 });
+
+test('una bandera del sitio llega como bandera del casco, con su tamaño', () => {
+  const d = diseno();
+  const { config, avisos } = mapearCasco({
+    ...d,
+    bordado: { ...d.bordado, conLogo: true, tipoLogo: 'bandera', bandera: 'gb-eng', posicionLogo: 'atras', tamanoLogo: 'Grande' },
+  });
+  assert.deepEqual(avisos, []);
+  assert.equal(config.logoPropio, undefined);
+  assert.deepEqual(config.bandera, { posicion: 'back', pais: 'Inglaterra', tamano: 'L' });
+  assert.deepEqual(parseCasco(config).bandera, config.bandera);
+  assert.equal(configLabels('casco', config).Bandera, 'Inglaterra · Grande');
+});
+
+test('una bandera que el CRM no tiene no se inventa y se avisa', () => {
+  const d = diseno();
+  const { config, avisos } = mapearCasco({
+    ...d,
+    bordado: { ...d.bordado, conLogo: true, tipoLogo: 'bandera', bandera: 'zz' },
+  });
+  assert.equal(config.bandera, undefined);
+  assert.equal(avisos.length, 1);
+});
+
+test('todas las banderas del sitio están en la lista de países del CRM', async () => {
+  const { BANDERAS } = await import('../lib/banderas.ts');
+  const { COUNTRIES } = await import('../lib/configure.ts');
+  const faltan = BANDERAS.filter((b) => !(COUNTRIES as readonly string[]).includes(b.es));
+  assert.deepEqual(faltan, []);
+});

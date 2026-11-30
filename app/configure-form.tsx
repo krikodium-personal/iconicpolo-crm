@@ -515,7 +515,7 @@ function CascoConfiguratorNew({
             value={value.modelo}
             onChange={(v) => set({ modelo: v as CascoConfigV2['modelo'] })}
             options={[
-              { value: 'h1', label: 'H1 homologado' },
+              { value: 'h1', label: 'ICONIX homologado' },
               { value: 'standard', label: 'Standard sin homologar' },
             ]}
           />
@@ -2112,7 +2112,7 @@ export function Configurator({
             value={c.modelo}
             onChange={(v) => set({ modelo: v as CascoConfigLegacy['modelo'] })}
             options={[
-              { value: 'h1', label: 'H1 homologado' },
+              { value: 'h1', label: 'ICONIX homologado' },
               { value: 'standard', label: 'Standard sin homologar' },
             ]}
           />
