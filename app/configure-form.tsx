@@ -513,7 +513,13 @@ function CascoConfiguratorNew({
           <Pick
             label="Modelo"
             value={value.modelo}
-            onChange={(v) => set({ modelo: v as CascoConfigV2['modelo'] })}
+            onChange={(v) => {
+              const modelo = v as CascoConfigV2['modelo'];
+              if (modelo === 'h1') return set({ modelo });
+              // El fit system es sólo del ICONIX: el standard no lo lleva.
+              const { fitSystem: _color, ...colores } = value.colores;
+              onChange({ ...value, modelo, fitSystem: undefined, colores });
+            }}
             options={[
               { value: 'h1', label: 'ICONIX homologado' },
               { value: 'standard', label: 'Standard sin homologar' },
@@ -936,6 +942,7 @@ function CascoConfiguratorNew({
           ]}
         />
       </Field>
+      {value.modelo === 'h1' ? (
       <Field label="Fit system">
         <Pick
           label="Fit system"
@@ -963,6 +970,7 @@ function CascoConfiguratorNew({
           ]}
         />
       </Field>
+      ) : null}
       {value.fitSystem ? (
         <CatalogColorPicker
           label="Color del fit system *"

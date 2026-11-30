@@ -335,3 +335,10 @@ test('todas las banderas del sitio están en la lista de países del CRM', async
   const faltan = BANDERAS.filter((b) => !(COUNTRIES as readonly string[]).includes(b.es));
   assert.deepEqual(faltan, []);
 });
+
+test('el casco standard no lleva fit system', () => {
+  const { config } = mapearCasco(diseno({ tipo: 'Standard sin homologar', fitSystem: true }));
+  assert.equal(config.modelo, 'standard');
+  assert.equal(config.fitSystem, undefined);
+  assert.throws(() => parseCasco({ ...config, fitSystem: true }), /ICONIX/);
+});

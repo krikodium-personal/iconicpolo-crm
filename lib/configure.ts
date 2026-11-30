@@ -1903,6 +1903,8 @@ function parseCascoV2(raw: unknown): CascoConfigV2 {
       );
     }
   }
+  if (b.fitSystem === true && b.modelo !== 'h1')
+    throw new Error('El fit system es sólo para el ICONIX homologado.');
   if (b.fitSystem === true && coloresRaw.fitSystem)
     colores.fitSystem = parseChosenColor(
       coloresRaw.fitSystem,

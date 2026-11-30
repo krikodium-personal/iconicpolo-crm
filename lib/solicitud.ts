@@ -309,7 +309,8 @@ export function mapearCasco(
       avisos,
     ),
     talle: talleDelSitio(diseno.talle, avisos),
-    ...(diseno.fitSystem === true ? { fitSystem: true } : {}),
+    // Sólo el ICONIX (h1) lleva fit system; el sitio ya no lo deja elegir en el standard.
+    ...(diseno.fitSystem === true && diseno.tipo.includes('Homologado') ? { fitSystem: true } : {}),
     disenoImagen: imagenes[0] || '',
     disenoImagenes: imagenes,
   };
