@@ -1239,3 +1239,102 @@ export function resultDetail(
     (a, b) => a.date.localeCompare(b.date) || a.label.localeCompare(b.label),
   );
 }
+
+export type CashBreakdownLine = {
+  key: string;
+  label: string;
+  /** Aclaración corta de qué entra. */
+  hint: string;
+  amount: number;
+  count?: number;
+};
+
+/**
+ * De dónde sale “En cuenta”: lo cobrado menos todo lo que salió. Suma
+ * exactamente lo mismo que `remainingProfit(accountInflow(totales), …)`.
+ */
+export function cashBreakdown(
+  totals: Pick<
+    MonthlyResult,
+    'billed' | 'mkt' | 'sponsorship' | 'commissions' | 'operating'
+  >,
+  cashouts: PartnerCashout[],
+  entries: AccountEntry[],
+  orders: Pick<Order, 'id' | 'kind'>[],
+  currency?: string,
+): CashBreakdownLine[] {
+  const moves = cashAccountEntries(entries, orders).filter(
+    (entry) => !isSunkEntry(entry),
+  );
+  const toOrders = moves.filter((entry) => entry.order_id);
+  const toStock = moves.filter(
+    (entry) =>
+      !entry.order_id &&
+      (entry.stock_movement_id || entry.stock_movement_ids?.length),
+  );
+  const advances = moves.filter(
+    (entry) => !toOrders.includes(entry) && !toStock.includes(entry),
+  );
+  const out = (rows: AccountEntry[]) => -entryTotal(rows, currency);
+  const lines: CashBreakdownLine[] = [
+    {
+      key: 'billed',
+      label: 'Cobrado de ventas',
+      hint: 'Lo que pagaron los clientes',
+      amount: totals.billed,
+    },
+    {
+      key: 'sponsorship',
+      label: 'Sponsoreo',
+      hint: 'Costo de los productos regalados',
+      amount: -totals.sponsorship,
+    },
+    {
+      key: 'ads',
+      label: 'Gastos publicitarios',
+      hint: '',
+      amount: -(totals.mkt - totals.sponsorship),
+    },
+    {
+      key: 'operating',
+      label: 'Gastos operativos',
+      hint: 'Gastos extras, otros y pagos sin pedido ni stock',
+      amount: -totals.operating,
+    },
+    {
+      key: 'commissions',
+      label: 'Comisiones',
+      hint: '',
+      amount: -totals.commissions,
+    },
+    {
+      key: 'orders',
+      label: 'Pagos a proveedores de pedidos',
+      hint: 'Productos hechos a medida para pedidos',
+      amount: out(toOrders),
+      count: toOrders.length,
+    },
+    {
+      key: 'stock',
+      label: 'Pagos de stock',
+      hint: 'Mercadería comprada; vuelve al venderse',
+      amount: out(toStock),
+      count: toStock.length,
+    },
+    {
+      key: 'advances',
+      label: 'Anticipos de stock',
+      hint: 'Productos pagados que todavía no llegaron',
+      amount: out(advances),
+      count: advances.length,
+    },
+    {
+      key: 'cashouts',
+      label: 'Cashouts',
+      hint: 'Lo que retiraron los socios',
+      amount: -cashoutTotal(cashouts),
+      count: cashouts.length,
+    },
+  ];
+  return lines.filter((line) => line.amount !== 0 || line.key === 'billed');
+}

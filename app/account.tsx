@@ -49,6 +49,7 @@ import {
   conceptLabel,
   movementRefOf,
   resultDetail,
+  cashBreakdown,
   RESULT_LINE_LABELS,
   type ResultLine,
   type LedgerEntry,
@@ -428,6 +429,7 @@ export function AccountBoard({
   const [error, E] = useState('');
   const [cashoutOpen, setCashoutOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState<SituationColumn | null>(null);
+  const [cashOpen, setCashOpen] = useState(false);
   /** Fila del resultado abierta: qué suma y en qué período. */
   const [resultOpen, setResultOpen] = useState<{
     line: ResultLine;
@@ -997,6 +999,64 @@ export function AccountBoard({
       </DialogContent>
     </Dialog>
   );
+  const cashLines = cashOpen
+    ? cashBreakdown(
+        boardTotals,
+        data.cashouts,
+        data.entries || [],
+        data.orders,
+        data.currency,
+      )
+    : [];
+  const cashDialog = (
+    <Dialog open={cashOpen} onOpenChange={setCashOpen}>
+      <DialogContent className="crm-dialog crm-dialog-result max-[767px]:top-0 max-[767px]:left-0 max-[767px]:right-0 max-[767px]:bottom-0 max-[767px]:translate-x-0 max-[767px]:translate-y-0 max-[767px]:w-full max-[767px]:max-w-none max-[767px]:h-dvh max-[767px]:max-h-dvh max-[767px]:rounded-none max-[767px]:animate-none">
+        <DialogHeader>
+          <DialogTitle>Saldo de caja</DialogTitle>
+          <DialogDescription>
+            La caja del negocio: todo lo cobrado menos todo lo que salió, desde
+            el inicio. Si da negativo, los socios pusieron más de lo que entró;
+            esa plata vuelve a medida que se vende el stock y se cobran los
+            pedidos (ver Pendiente en Situación financiera).
+          </DialogDescription>
+        </DialogHeader>
+        <ul className="result-detail">
+          {cashLines.map((line) => (
+            <li key={line.key}>
+              <div>
+                <span className="result-detail-main">
+                  <b>{line.label}</b>
+                  {line.hint || line.count ? (
+                    <small>
+                      {[
+                        line.hint,
+                        line.count
+                          ? `${line.count} ${line.count === 1 ? 'registro' : 'registros'}`
+                          : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </small>
+                  ) : null}
+                </span>
+                <span className="result-detail-amount">{money(line.amount)}</span>
+              </div>
+            </li>
+          ))}
+          <li className="result-detail-total">
+            <div>
+              <span className="result-detail-main">
+                <b>Saldo de caja</b>
+              </span>
+              <span className="result-detail-amount">
+                {money(cashLines.reduce((sum, line) => sum + line.amount, 0))}
+              </span>
+            </div>
+          </li>
+        </ul>
+      </DialogContent>
+    </Dialog>
+  );
   const resultDialog = (
     <Dialog
       open={!!resultOpen}
@@ -1214,26 +1274,48 @@ export function AccountBoard({
                   : 'Sin saldos pendientes',
               },
               {
-                label: 'En cuenta',
+                label: 'Saldo de caja',
                 value: leftover,
-                hint: sharesReady
-                  ? 'Suma disponible de los socios'
-                  : 'Definí los % en Configuración',
+                hint:
+                  leftover < 0
+                    ? 'Lo que los socios tienen puesto en el negocio · Ver detalle'
+                    : 'Cobrado − pagado · Ver detalle',
+                onOpen: () => setCashOpen(true),
               },
               {
                 label: 'Cashouts',
                 value: yearCashouts,
                 hint: `${year}`,
               },
-            ].map(({ label, value, hint }) => (
-              <article className="metric" key={label}>
-                <p>{label}</p>
-                <strong className={value < 0 ? 'money-neg' : ''}>
-                  {money(value)}
-                </strong>
-                <span>{hint}</span>
-              </article>
-            ))}
+            ].map(({ label, value, hint, onOpen }: {
+              label: string;
+              value: number;
+              hint: string;
+              onOpen?: () => void;
+            }) =>
+              onOpen ? (
+                <button
+                  type="button"
+                  className="metric metric-button"
+                  key={label}
+                  onClick={onOpen}
+                >
+                  <p>{label}</p>
+                  <strong className={value < 0 ? 'money-neg' : ''}>
+                    {money(value)}
+                  </strong>
+                  <span>{hint}</span>
+                </button>
+              ) : (
+                <article className="metric" key={label}>
+                  <p>{label}</p>
+                  <strong className={value < 0 ? 'money-neg' : ''}>
+                    {money(value)}
+                  </strong>
+                  <span>{hint}</span>
+                </article>
+              ),
+            )}
           </div>
           <section className="panel account-sheet">
             <div className="panel-heading">
@@ -1498,6 +1580,7 @@ export function AccountBoard({
       )}
       {resultDialog}
       {helpDialog}
+      {cashDialog}
       <Dialog
         open={cashoutOpen}
         onOpenChange={(open) => {

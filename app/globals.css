@@ -4839,3 +4839,45 @@ button.order-stock-pick strong,
 .help-body li {
   margin-bottom: 6px;
 }
+
+/* Tarjeta de métrica que se toca para ver su desglose. */
+.metric-button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: box-shadow 0.15s ease, transform 0.15s ease;
+}
+.metric-button:hover,
+.metric-button:focus-visible {
+  box-shadow: 0 4px 14px rgba(23, 41, 43, 0.18);
+  outline: none;
+}
+
+/* Estado de cuenta: tres tarjetas blancas a todo el ancho; el saldo de caja
+   va en rojo cuando es negativo, como el resto de los montos. */
+.account-board .metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.account-board .metric:nth-child(2) {
+  background: white;
+  color: inherit;
+  border-color: var(--border);
+}
+.account-board .metric:nth-child(2) p,
+.account-board .metric:nth-child(2) span {
+  color: #657970;
+}
+.account-board .metric:nth-child(2) strong {
+  color: inherit;
+}
+.account-board .metric strong.money-neg {
+  color: #ad3333;
+}
+@media (max-width: 800px) {
+  .account-board .metrics {
+    grid-template-columns: 1fr;
+  }
+}

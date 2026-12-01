@@ -23,6 +23,7 @@ import {
   partnerRemaining,
   remainingProfit,
   resultDetail,
+  cashBreakdown,
   shareLabel,
   totalsOf,
   yearSheet,
@@ -1113,4 +1114,30 @@ test('each result line lists exactly what it adds up', () => {
   assert.equal(sum('commissions'), row.commissions);
   assert.equal(sum('operating'), 5_000);
   assert.equal(resultDetail('billed', '2026', orders, expenses, entries, 'USD').length, 1);
+});
+
+test('the cash breakdown adds up to En cuenta', () => {
+  const sale = order('o1', '2026-03-05', 100_000, 40_000);
+  const sponsor: Order = { ...order('s1', '2026-03-07', 0, 12_000, 'entregado'), kind: 'sponsoreo', paid: 0 };
+  const base = { detail: '', partner_id: 'ivan', currency: 'USD' as const, created_at: '' };
+  const entries = [
+    { ...base, id: 'ad', concept: 'gasto_publicitario' as const, amount: 8_000, date: '2026-03-10' },
+    { ...base, id: 'ex', concept: 'otros' as const, amount: 3_000, date: '2026-03-11' },
+    { ...base, id: 'ord', concept: 'pago_proveedor' as const, amount: 40_000, date: '2026-03-04', order_id: 'o1' },
+    { ...base, id: 'spo', concept: 'pago_proveedor' as const, amount: 12_000, date: '2026-03-04', order_id: 's1' },
+    { ...base, id: 'stk', concept: 'pago_proveedor' as const, amount: 30_000, date: '2026-03-02', stock_movement_id: 'l1' },
+    { ...base, id: 'man', concept: 'pago_proveedor' as const, amount: 9_000, date: '2026-03-02', stock_movement_ids: ['l2'] },
+    { ...base, id: 'adv', concept: 'pago_proveedor' as const, amount: 5_000, date: '2026-03-02', stock_advance: 1 },
+  ];
+  const cashouts: PartnerCashout[] = [
+    { id: 'c1', partner_id: 'ivan', amount: 1_000, date: '2026-03-20', notes: '', created_at: '' },
+  ];
+  const orders = [sale, sponsor];
+  const totals = totalsOf(monthlyResults(orders, [], entries, 'USD'));
+  const lines = cashBreakdown(totals, cashouts, entries, orders, 'USD');
+  const leftover = remainingProfit(accountInflow(totals), cashouts, entries, 'USD', orders);
+  assert.equal(lines.reduce((n, l) => n + l.amount, 0), leftover);
+  assert.equal(lines.find((l) => l.key === 'stock')?.amount, -39_000);
+  assert.equal(lines.find((l) => l.key === 'orders')?.amount, -40_000);
+  assert.equal(lines.find((l) => l.key === 'advances')?.amount, -5_000);
 });
