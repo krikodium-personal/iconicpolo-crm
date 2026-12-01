@@ -22,6 +22,7 @@ import {
   partnerBalances,
   partnerRemaining,
   remainingProfit,
+  resultDetail,
   shareLabel,
   totalsOf,
   yearSheet,
@@ -111,7 +112,7 @@ test('monthly result subtracts product cost, marketing and commissions', () => {
   assert.equal(rows[0]?.margin, 34.15);
 });
 
-test('gross profit only sums positive sale order profits on total', () => {
+test('gross profit is billed minus cost of collected sales', () => {
   const unpaidWin: Order = {
     ...order('open', '2026-03-03', 80_000, 30_000, 'abierto'),
     paid: 0,
@@ -127,8 +128,8 @@ test('gross profit only sums positive sale order profits on total', () => {
   );
   assert.equal(rows[0]?.billed, 120_000);
   assert.equal(rows[0]?.cost, 90_000);
-  // 60k (win) + 50k (unpaid win); loss ignored
-  assert.equal(rows[0]?.grossProfit, 110_000);
+  // Facturación − costo de lo cobrado: la pérdida resta y lo no cobrado no entra.
+  assert.equal(rows[0]?.grossProfit, 30_000);
   assert.equal(rows[0]?.profit, 30_000);
 });
 
@@ -211,6 +212,7 @@ test('supplier payments on sponsored orders do not double the sponsoreo outflow'
     detail: 'Stock cascos',
     partner_id: 'ivan',
     supplier_id: 'sup1',
+    stock_movement_id: 'load1',
     amount: 5_000,
     currency: 'USD',
     date: '2026-11-01',
@@ -262,7 +264,10 @@ test('supplier payments on sponsored orders do not double the sponsoreo outflow'
     [payment, stockPayment],
     'USD',
   );
-  assert.equal(situation[0]?.investment, 5_000);
+  // Pagó el stock (5k) y el casco del sponsoreo (12k). El sponsoreo es gasto
+  // hundido: esos 12k se le devuelven aunque el pedido no se cobre.
+  assert.equal(situation[0]?.investment, 17_000);
+  assert.equal(situation[0]?.recovered, 12_000);
 });
 
 test('ledger lists each customer payment with its own date and partner', () => {
@@ -474,7 +479,24 @@ test('en cuenta ignores order cost and only counts paid movements', () => {
       order('o2', '2026-09-15', 45_000, 33_000),
     ],
     [],
+    [
+      {
+        id: 'm1',
+        concept: 'pago_proveedor',
+        detail: 'Cascos',
+        partner_id: 'ivan',
+        supplier_id: '',
+        order_id: '',
+        amount: 60_000,
+        currency: 'USD',
+        date: '2026-09-18',
+        created_at: '',
+      },
+    ],
+    'USD',
   );
+  // Pago a proveedor sin pedido ni stock: gasto hundido, resta de la ganancia.
+  assert.equal(totalsOf(rows).operating, 60_000);
   const leftover = remainingProfit(
     accountInflow(totalsOf(rows)),
     [],
@@ -982,4 +1004,113 @@ test('filters the ledger entries behind a summary cell', () => {
   assert.deepEqual(amounts({ partner: 'Sin socio', kind: 'egresos' }), [-5_000]);
   assert.deepEqual(amounts({ partner: null, kind: 'cobros' }), [100_000]);
   assert.deepEqual(amounts({ partner: null, kind: 'egresos' }), [-30_000, -30_000_000, -5_000]);
+});
+
+test('ads, extras and others reduce profit once and cash once', () => {
+  const sale = order('o1', '2026-03-05', 100_000, 40_000);
+  const base = { detail: '', partner_id: 'ivan', currency: 'USD' as const, created_at: '' };
+  const entries = [
+    { ...base, id: 'ad', concept: 'gasto_publicitario' as const, amount: 8_000, date: '2026-03-10' },
+    { ...base, id: 'ex', concept: 'gastos_extras' as const, amount: 3_000, date: '2026-03-11' },
+    { ...base, id: 'ot', concept: 'otros' as const, amount: 2_000, date: '2026-03-12' },
+    { ...base, id: 'sup', concept: 'pago_proveedor' as const, amount: 40_000, date: '2026-03-04', order_id: 'o1' },
+  ];
+  const rows = monthlyResults([sale], [], entries, 'USD');
+  assert.equal(rows[0]?.mkt, 8_000);
+  assert.equal(rows[0]?.operating, 5_000);
+  // 100k − costo 40k − publicidad 8k − operativos 5k.
+  assert.equal(rows[0]?.profit, 47_000);
+  assert.equal(totalsOf(rows).operating, 5_000);
+  const leftover = remainingProfit(accountInflow(totalsOf(rows)), [], entries, 'USD', [sale]);
+  // Caja: cobro 100k − proveedor 40k − publicidad 8k − extras 3k − otros 2k.
+  assert.equal(leftover, 47_000);
+  const ledger = accountLedger(rows, [], partners, entries, 'USD', new Map(), [sale]);
+  assert.equal(ledger.at(-1)?.balance, leftover);
+});
+
+test('sunk costs are refunded to whoever paid them', () => {
+  const sale = order('o1', '2026-03-05', 100_000, 40_000, 'cerrado', 'ivan', 'pablo');
+  const base = { detail: '', currency: 'USD' as const, created_at: '' };
+  const entries = [
+    { ...base, id: 'ad', concept: 'gasto_publicitario' as const, partner_id: 'ivan', amount: 8_000, date: '2026-03-10' },
+    { ...base, id: 'ex', concept: 'gastos_extras' as const, partner_id: 'pablo', amount: 2_000, date: '2026-03-11' },
+  ];
+  const profit = totalsOf(monthlyResults([sale], [], entries, 'USD')).profit;
+  // 100k − costo 40k − publicidad 8k − extras 2k.
+  assert.equal(profit, 50_000);
+  const rows = financialSituation(profit, partners, [], [sale], [], [], entries, 'USD');
+  const ivan = rows.find((r) => r.partner.id === 'ivan')!;
+  const pablo = rows.find((r) => r.partner.id === 'pablo')!;
+  assert.equal(ivan.recovered, 8_000);
+  assert.equal(ivan.pending, 0);
+  assert.equal(ivan.settlement, 8_000 + 25_000);
+  // Pablo pagó el costo del pedido (40k) y los extras (2k).
+  assert.equal(pablo.recovered, 42_000);
+  assert.equal(pablo.settlement, 42_000 + 25_000);
+});
+
+test('a stock advance is not a sunk cost', () => {
+  const sale = order('o1', '2026-03-05', 100_000, 40_000);
+  const advance = {
+    id: 'adv', concept: 'pago_proveedor' as const, detail: 'Montura', partner_id: 'ivan',
+    supplier_id: 'sup1', stock_advance: 1, amount: 30_000, currency: 'USD' as const,
+    date: '2026-03-02', created_at: '',
+  };
+  const rows = monthlyResults([sale], [], [advance], 'USD');
+  assert.equal(rows[0]?.operating, 0);
+  assert.equal(rows[0]?.profit, 60_000);
+  // Sale de la caja igual.
+  assert.equal(remainingProfit(accountInflow(totalsOf(rows)), [], [advance], 'USD', [sale]), 70_000);
+  const situation = financialSituation(60_000, partners, [], [sale], [], [], [advance], 'USD');
+  assert.equal(situation.find((r) => r.partner.id === 'ivan')?.pending, 30_000);
+});
+
+test('a manual supplier payment that covers stock loads is stock, not a sunk cost', () => {
+  const pay = {
+    id: 'jb', concept: 'pago_proveedor' as const, detail: 'JB 6 rodilleras', partner_id: 'ivan',
+    supplier_id: 'jb', stock_movement_ids: ['l1', 'l2'], amount: 90_000, currency: 'USD' as const,
+    date: '2026-09-11', created_at: '',
+  };
+  const loads = [
+    { id: 'l1', product_id: 'r', quantity: 3, cost_paid: 1, paid_partner_id: 'ivan', unit_cost: 15_000 },
+    { id: 'l2', product_id: 'r', quantity: 3, cost_paid: 1, paid_partner_id: 'ivan', unit_cost: 15_000 },
+  ];
+  const rows = monthlyResults([], [], [pay], 'USD');
+  assert.equal(rows[0]?.operating ?? 0, 0);
+  // La inversión es el pago (90k), no se suma otra vez la carga.
+  const situation = financialSituation(0, partners, [], [], loads, [], [pay], 'USD');
+  assert.equal(situation.find((r) => r.partner.id === 'ivan')?.investment, 90_000);
+  // Sale de la caja como movimiento.
+  assert.equal(remainingProfit(0, [], [pay], 'USD', []), -90_000);
+});
+
+test('each result line lists exactly what it adds up', () => {
+  const sale = order('o1', '2026-03-05', 100_000, 40_000);
+  const unpaid = { ...order('o2', '2026-03-06', 50_000, 20_000), paid: 0 };
+  const sponsor: Order = { ...order('s1', '2026-03-07', 0, 12_000, 'entregado'), kind: 'sponsoreo', paid: 0 };
+  const base = { detail: '', partner_id: 'ivan', currency: 'USD' as const, created_at: '' };
+  const entries = [
+    { ...base, id: 'ad', concept: 'gasto_publicitario' as const, amount: 8_000, date: '2026-03-10' },
+    { ...base, id: 'ex', concept: 'gastos_extras' as const, amount: 3_000, date: '2026-03-11' },
+    { ...base, id: 'sup', concept: 'pago_proveedor' as const, amount: 2_000, date: '2026-03-12' },
+    { ...base, id: 'stk', concept: 'pago_proveedor' as const, amount: 9_000, date: '2026-03-12', stock_movement_ids: ['l1'] },
+  ];
+  const expenses: AccountExpense[] = [
+    { id: 'm', kind: 'mkt', amount: 1_000, date: '2026-03-01', notes: '', created_at: '' },
+    { id: 'c', kind: 'comisiones', amount: 500, date: '2026-03-01', notes: '', created_at: '' },
+  ];
+  const orders = [sale, unpaid, sponsor];
+  const row = monthlyResults(orders, expenses, entries, 'USD')[0]!;
+  const sum = (line: Parameters<typeof resultDetail>[0]) =>
+    resultDetail(line, '2026-03', orders, expenses, entries, 'USD').reduce((n, r) => n + r.amount, 0);
+  assert.equal(sum('billed'), row.billed);
+  assert.equal(sum('cost'), row.cost);
+  assert.equal(sum('grossProfit'), row.grossProfit);
+  assert.equal(row.grossProfit, row.billed - row.cost);
+  assert.equal(sum('sponsorship'), row.sponsorship);
+  assert.equal(sum('ads'), row.mkt - row.sponsorship);
+  assert.equal(sum('operating'), row.operating);
+  assert.equal(sum('commissions'), row.commissions);
+  assert.equal(sum('operating'), 5_000);
+  assert.equal(resultDetail('billed', '2026', orders, expenses, entries, 'USD').length, 1);
 });

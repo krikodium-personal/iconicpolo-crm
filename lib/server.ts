@@ -67,6 +67,7 @@ import {
   stockLoadIdsOf,
   stockKey,
   stockPlaceLabel,
+  stockUnitCost,
   TEMPLATE_IDS,
   type StockHold,
 } from './configure';
@@ -184,12 +185,47 @@ function specialUnitCost(b: Record<string, unknown>, inbound: boolean) {
   if (!cost) throw new Error('Precio costo: ingresá el costo especial.');
   return cost;
 }
+const STOCK_TRIGGER_OFF = 'DROP TRIGGER IF EXISTS stock_immutable_update';
+const STOCK_TRIGGER_ON =
+  "CREATE TRIGGER stock_immutable_update BEFORE UPDATE ON stock_movements BEGIN SELECT RAISE(ABORT,'STOCK_IMMUTABLE'); END";
+
+/**
+ * Pago a proveedor cargado a mano que cubre esta carga de stock (ver
+ * `stock_movement_ids`). La carga queda pagada por ese socio y no lleva pago
+ * automático propio: el registro es el pago real al proveedor.
+ */
+async function manualStockPayment(movementId: string, exceptEntryId = '') {
+  const rows = (
+    await stmt(
+      "SELECT id, partner_id, stock_movement_ids FROM account_entries WHERE stock_movement_ids LIKE ? AND id!=?",
+      `%"${movementId}"%`,
+      exceptEntryId,
+    ).all<{ id: string; partner_id: string; stock_movement_ids: string }>()
+  ).results;
+  return (
+    rows.find((row) =>
+      parseOrderItemIds(row.stock_movement_ids).includes(movementId),
+    ) || null
+  );
+}
+
+/** El precio de un producto llega como texto JSON desde D1. */
+function jsonValue(raw: unknown): unknown {
+  if (typeof raw !== 'string') return raw ?? {};
+  try {
+    return JSON.parse(raw || '{}');
+  } catch {
+    return {};
+  }
+}
 /** Replaces the supplier payment entry tied to an inbound stock load. */
 async function stockPaymentEntry(load: {
   movementId: string;
   product: Product;
   quantity: number;
   unitCost: number;
+  /** Configuración de la carga: suma el costo de sus extras (p. ej. premium). */
+  configJson: string;
   paidPartnerId: string;
   supplierId: string;
   createdBy: string;
@@ -201,8 +237,23 @@ async function stockPaymentEntry(load: {
       load.movementId,
     ),
   ];
-  const amount =
-    load.quantity * (load.unitCost || Number(load.product.cost) || 0);
+  // El costo de la combinación cargada, no el base: una rodillera premium
+  // cuesta el base más el extra premium.
+  let config: Record<string, unknown> = {};
+  try {
+    config = JSON.parse(load.configJson || '{}');
+  } catch {
+    config = {};
+  }
+  const unitCost = stockUnitCost(
+    {
+      ...load.product,
+      pricing: parsePricing(jsonValue((load.product as { pricing?: unknown }).pricing)),
+    },
+    config,
+    load.unitCost,
+  ).cost;
+  const amount = load.quantity * (unitCost || 0);
   if (!load.paidPartnerId || load.quantity <= 0 || amount <= 0)
     return statements;
   const settings = await stmt(
@@ -521,6 +572,18 @@ export async function ensureAccountTables() {
       entryNames,
       'order_item_ids',
       "order_item_ids text NOT NULL DEFAULT '[]'",
+    ),
+    await addColumn(
+      'account_entries',
+      entryNames,
+      'stock_advance',
+      'stock_advance integer NOT NULL DEFAULT 0',
+    ),
+    await addColumn(
+      'account_entries',
+      entryNames,
+      'stock_movement_ids',
+      "stock_movement_ids text NOT NULL DEFAULT '[]'",
     ),
   ].filter(Boolean);
   if (entryAlters.length)
@@ -1444,6 +1507,10 @@ export async function allData() {
       ),
       stock_movement_id:
         typeof row.stock_movement_id === 'string' ? row.stock_movement_id : '',
+      stock_advance: Number((row as { stock_advance?: unknown }).stock_advance) ? 1 : 0,
+      stock_movement_ids: parseOrderItemIds(
+        (row as { stock_movement_ids?: unknown }).stock_movement_ids,
+      ),
       receipt: typeof row.receipt === 'string' ? row.receipt : '',
       fx_rate: Number(row.fx_rate) || 0,
       amount_ars: Number(row.amount_ars) || 0,
@@ -2586,6 +2653,7 @@ export async function mutate(
             product,
             quantity: q,
             unitCost,
+            configJson,
             paidPartnerId: payment.paidPartnerId,
             supplierId: supplier,
             createdBy: actor.id,
@@ -2705,12 +2773,19 @@ export async function mutate(
       }
       const unitCost = specialUnitCost(b, q > 0);
       await ensureAccountTables();
+      const manual = await manualStockPayment(movementId);
+      if (manual) {
+        payment.costPaid = 1;
+        payment.paidPartnerId = manual.partner_id;
+      }
       const entry = await stockPaymentEntry({
         movementId,
         product,
         quantity: q,
         unitCost,
-        paidPartnerId: payment.costPaid ? payment.paidPartnerId : '',
+        configJson,
+        // Con un pago manual que la cubre, no se crea el automático.
+        paidPartnerId: !manual && payment.costPaid ? payment.paidPartnerId : '',
         supplierId: supplier,
         createdBy: typeof current.created_by === 'string' ? current.created_by : actor.id,
         createdAt: typeof current.created_at === 'string' ? current.created_at : new Date().toISOString(),
@@ -3182,6 +3257,61 @@ export async function mutate(
           );
       }
       const orderItemIdsJson = JSON.stringify(orderItemIds);
+      /**
+       * Cargas de stock que paga este movimiento (sin pedido). Quedan pagadas
+       * por el socio del pago y pierden su pago automático: el registro que
+       * vale es este, el pago real al proveedor.
+       */
+      let stockIds: string[] = [];
+      if (concept === 'pago_proveedor' && !orderId) {
+        stockIds = [...new Set(parseOrderItemIds(b.stock_movement_ids))];
+        for (const loadId of stockIds) {
+          const load = await stmt(
+            'SELECT id, quantity, order_id FROM stock_movements WHERE id=?',
+            loadId,
+          ).first<{ id: string; quantity: number; order_id: string | null }>();
+          if (!load || load.quantity <= 0 || load.order_id)
+            throw new Error('Alguna de las cargas de stock elegidas no está disponible.');
+          const other = await manualStockPayment(loadId, existing?.id || '');
+          if (other)
+            throw new Error('Alguna de las cargas elegidas ya está asociada a otro pago.');
+        }
+      }
+      const previousIds = existing
+        ? parseOrderItemIds(
+            (existing as { stock_movement_ids?: unknown }).stock_movement_ids,
+          )
+        : [];
+      const released = previousIds.filter((id) => !stockIds.includes(id));
+      const stockLinks = (entryId: string) =>
+        stockIds.length || released.length
+          ? [
+              stmt(
+                'UPDATE account_entries SET stock_movement_ids=? WHERE id=?',
+                JSON.stringify(stockIds),
+                entryId,
+              ),
+              ...stockIds.map((id) =>
+                stmt('DELETE FROM account_entries WHERE stock_movement_id=?', id),
+              ),
+              stmt(STOCK_TRIGGER_OFF),
+              ...stockIds.map((id) =>
+                stmt(
+                  'UPDATE stock_movements SET cost_paid=1, paid_partner_id=? WHERE id=?',
+                  partnerId,
+                  id,
+                ),
+              ),
+              // Las que se sacaron del pago quedan como no pagadas.
+              ...released.map((id) =>
+                stmt(
+                  "UPDATE stock_movements SET cost_paid=0, paid_partner_id='' WHERE id=?",
+                  id,
+                ),
+              ),
+              stmt(STOCK_TRIGGER_ON),
+            ]
+          : [];
       const amount = integer(b.amount, 'Monto');
       if (!amount) throw new Error('Monto: debe ser mayor a cero.');
       const currency = choice(b.currency, ['ARS', 'USD'], 'Moneda');
@@ -3193,7 +3323,8 @@ export async function mutate(
         fxRate,
       );
       if (existing) {
-        await stmt(
+        await db().batch([
+          stmt(
           'UPDATE account_entries SET concept=?,detail=?,partner_id=?,supplier_id=?,order_id=?,order_item_ids=?,receipt=?,amount=?,currency=?,fx_rate=?,amount_ars=?,amount_usd=?,date=? WHERE id=?',
           concept,
           detail,
@@ -3209,12 +3340,16 @@ export async function mutate(
           amountUsd,
           date(b.date, true),
           existing.id,
-        ).run();
+          ),
+          ...stockLinks(existing.id),
+        ]);
         return { ok: true };
       }
-      await stmt(
+      const newId = crypto.randomUUID();
+      await db().batch([
+        stmt(
         'INSERT INTO account_entries(id,concept,detail,partner_id,supplier_id,order_id,order_item_ids,receipt,amount,currency,fx_rate,amount_ars,amount_usd,date,created_at,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-        crypto.randomUUID(),
+        newId,
         concept,
         detail,
         partnerId,
@@ -3230,7 +3365,9 @@ export async function mutate(
         date(b.date, true),
         new Date().toISOString(),
         actor.id,
-      ).run();
+        ),
+        ...stockLinks(newId),
+      ]);
       return { ok: true };
     }
     case 'partner_access': {
@@ -3455,8 +3592,24 @@ export async function mutate(
         throw new Error(
           'No se puede borrar: hay pedidos que reservan esta unidad.',
         );
+      // El pago manual que la cubría queda, sin esta carga.
+      const manual = await manualStockPayment(movement.id);
+      const unlink = manual
+        ? [
+            stmt(
+              'UPDATE account_entries SET stock_movement_ids=? WHERE id=?',
+              JSON.stringify(
+                parseOrderItemIds(manual.stock_movement_ids).filter(
+                  (id) => id !== movement.id,
+                ),
+              ),
+              manual.id,
+            ),
+          ]
+        : [];
       const d = db();
       const r = await d.batch([
+        ...unlink,
         stmt('DROP TRIGGER IF EXISTS stock_immutable_delete'),
         stmt(
           "DELETE FROM stock_movements WHERE id=? AND quantity>0 AND COALESCE(order_id,'')=''",
@@ -3470,7 +3623,7 @@ export async function mutate(
           movement.id,
         ),
       ]);
-      if (!r[1]?.meta.changes)
+      if (!r[unlink.length + 1]?.meta.changes)
         throw new Error('No se pudo borrar el stock.');
       return { ok: true };
     }

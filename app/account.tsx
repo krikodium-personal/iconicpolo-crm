@@ -9,7 +9,7 @@ import {
   TableRow,
   TableCell,
 } from '@/components/ui/table';
-import { ArrowUpRight, Plus } from 'lucide-react';
+import { ArrowUpRight, CircleHelp, Plus } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -24,6 +24,8 @@ import {
   DateCalendar,
   Photos,
   OrderProductionItemPicker,
+  StockLoadPicker,
+  stockLoadChoices,
 } from './ui';
 import {
   ACCOUNT_CONCEPTS,
@@ -46,6 +48,9 @@ import {
   LEDGER_NO_PARTNER,
   conceptLabel,
   movementRefOf,
+  resultDetail,
+  RESULT_LINE_LABELS,
+  type ResultLine,
   type LedgerEntry,
   type LedgerFocus,
   type MonthlyResult,
@@ -123,69 +128,213 @@ function MonthAmount({
   );
 }
 
+type SituationColumn = 'investment' | 'recovered' | 'pending' | 'profit' | 'settlement';
+
+/** Qué significa cada columna de Situación financiera y cómo se calcula. */
+const SITUATION_HELP: Record<SituationColumn, { title: string; body: React.ReactNode }> = {
+  investment: {
+    title: 'Inversión',
+    body: (
+      <>
+        <p>Todo lo que pagó el socio con su plata para el negocio.</p>
+        <p>Se calcula sumando:</p>
+        <ul>
+          <li>Pagos a proveedor: de pedidos, de cargas de stock y anticipos.</li>
+          <li>Gastos publicitarios, gastos extras y otros.</li>
+          <li>
+            Cargas de stock marcadas como pagadas por él que no tienen un pago
+            registrado.
+          </li>
+        </ul>
+      </>
+    ),
+  },
+  recovered: {
+    title: 'Capital recuperado',
+    body: (
+      <>
+        <p>La parte de su inversión que ya le corresponde que le vuelva.</p>
+        <p>Se calcula sumando:</p>
+        <ul>
+          <li>
+            El costo de cada pedido cobrado por completo, para el socio que pagó
+            ese producto (el stock o el proveedor que lo fabricó). Un pedido con
+            pago parcial no suma hasta cobrarse entero.
+          </li>
+          <li>
+            El costo de los sponsoreos, para quien pagó el producto regalado,
+            sin esperar ningún cobro.
+          </li>
+          <li>
+            Los gastos hundidos —publicidad, gastos extras, otros y pagos a
+            proveedor sin pedido ni stock—, para quien los pagó, apenas se
+            cargan.
+          </li>
+        </ul>
+      </>
+    ),
+  },
+  pending: {
+    title: 'Pendiente',
+    body: (
+      <>
+        <p>Plata del socio que todavía está puesta en el negocio.</p>
+        <p>
+          Se calcula como <b>Inversión − Capital recuperado</b>.
+        </p>
+        <p>
+          Casi todo es stock sin vender, pedidos que no se cobraron del todo y
+          anticipos a proveedores. Baja a medida que se venden y se cobran.
+        </p>
+      </>
+    ),
+  },
+  profit: {
+    title: 'Ganancia',
+    body: (
+      <>
+        <p>La parte del socio en la ganancia neta del negocio.</p>
+        <p>
+          Se calcula como <b>Ganancia neta × % del socio</b>, sobre todos los
+          meses. La ganancia neta es la de Resultados: facturación − costo −
+          sponsoreo − gastos publicitarios − gastos operativos − comisiones.
+        </p>
+        <p>Si el negocio da pérdida, la ganancia de cada socio es negativa.</p>
+      </>
+    ),
+  },
+  settlement: {
+    title: 'Liquidación',
+    body: (
+      <>
+        <p>Lo que le corresponde al socio en total.</p>
+        <p>
+          Se calcula como <b>Capital recuperado + Ganancia</b>.
+        </p>
+        <p>
+          Ejemplo: un producto cuesta 200 y se vende a 300. Quien pagó el
+          producto recupera 200, y los 100 de ganancia se reparten por %. Con
+          50 % cada uno, a quien pagó le tocan 250 y al otro 50.
+        </p>
+        <p>No descuenta los cashouts que el socio ya retiró.</p>
+      </>
+    ),
+  },
+};
+
+/** Título de columna con su botón de ayuda. */
+function HelpTitle({
+  column,
+  label,
+  onHelp,
+}: {
+  column: SituationColumn;
+  label?: string;
+  onHelp: (column: SituationColumn) => void;
+}) {
+  const title = label || SITUATION_HELP[column].title;
+  return (
+    <span className="help-title">
+      {title}
+      <button
+        type="button"
+        className="help-button"
+        aria-label={`Qué es ${SITUATION_HELP[column].title}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          onHelp(column);
+        }}
+      >
+        <CircleHelp size={14} />
+      </button>
+    </span>
+  );
+}
+
 function ResultMonth({
   row,
   money,
   busy,
   onSave,
+  onOpen,
 }: {
   row: MonthlyResult;
   money: (n: number) => React.ReactNode;
   busy: boolean;
   /** Sin onSave (vista anual) las comisiones son de solo lectura. */
   onSave?: (kind: 'mkt' | 'comisiones', amount: number) => Promise<void>;
+  /** Abre la lista de lo que suma una fila. */
+  onOpen?: (line: ResultLine) => void;
 }) {
   const hasResult = !!(
     row.billed ||
     row.cost ||
     row.grossProfit ||
     row.mkt ||
-    row.commissions
+    row.commissions ||
+    row.operating
   );
   const marketingOnly = row.mkt - row.sponsorship;
   const grossPct = ofBilled(row.grossProfit, row.billed);
   const netPct = ofBilled(row.profit, row.billed);
+  /** Una fila que se toca para ver su detalle. */
+  const line = (
+    id: ResultLine,
+    value: React.ReactNode,
+    extra?: React.ReactNode,
+    className?: string,
+  ) => (
+    <div
+      className={`result-line${onOpen ? ' is-clickable' : ''}${className ? ` ${className}` : ''}`}
+      role={onOpen ? 'button' : undefined}
+      tabIndex={onOpen ? 0 : undefined}
+      aria-label={onOpen ? `Ver detalle de ${RESULT_LINE_LABELS[id]}` : undefined}
+      onClick={onOpen ? () => onOpen(id) : undefined}
+      onKeyDown={
+        onOpen
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onOpen(id);
+              }
+            }
+          : undefined
+      }
+    >
+      <dt>
+        {RESULT_LINE_LABELS[id]}
+        {extra}
+      </dt>
+      {value}
+    </div>
+  );
+  const negative = (cents: number) => (
+    <dd className="amount">{sheetValue(cents ? -cents : 0, money)}</dd>
+  );
   return (
     <article className="result-month">
       <h3>
         {row.label} {row.year}
       </h3>
       <dl>
-        <div>
-          <dt>Facturación</dt>
-          <dd className="amount">{sheetValue(row.billed, money)}</dd>
-        </div>
-        <div>
-          <dt>
-            Ganancia bruta
-            {grossPct ? <span className="result-pct">{grossPct}</span> : null}
-          </dt>
-          <dd className="amount">
-            {hasResult ? money(row.grossProfit) : '—'}
-          </dd>
-        </div>
-        <div>
-          <dt>Sponsoreo</dt>
-          <dd className="amount">
-            {sheetValue(row.sponsorship ? -row.sponsorship : 0, money)}
-          </dd>
-        </div>
-        <div>
-          <dt>Costo</dt>
-          <dd className="amount">
-            {sheetValue(row.cost ? -row.cost : 0, money)}
-          </dd>
-        </div>
-        <div>
-          <dt>Gastos publicitarios</dt>
-          <dd className="amount">
-            {sheetValue(marketingOnly ? -marketingOnly : 0, money)}
-          </dd>
-        </div>
-        <div>
-          <dt>Comisiones</dt>
-          {onSave ? (
-            <dd>
+        <div className="result-section">Ventas</div>
+        {line('billed', <dd className="amount">{sheetValue(row.billed, money)}</dd>)}
+        {line('cost', negative(row.cost))}
+        {line(
+          'grossProfit',
+          <dd className="amount">{hasResult ? money(row.grossProfit) : '—'}</dd>,
+          grossPct ? <span className="result-pct">{grossPct}</span> : null,
+          'result-subtotal',
+        )}
+        <div className="result-section">Gastos</div>
+        {line('sponsorship', negative(row.sponsorship))}
+        {line('ads', negative(marketingOnly))}
+        {line('operating', negative(row.operating))}
+        {line(
+          'commissions',
+          onSave ? (
+            // Se edita acá mismo: tocar el monto no abre el detalle.
+            <dd onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
               <MonthAmount
                 cents={row.commissions}
                 disabled={busy}
@@ -194,11 +343,9 @@ function ResultMonth({
               />
             </dd>
           ) : (
-            <dd className="amount">
-              {sheetValue(row.commissions ? -row.commissions : 0, money)}
-            </dd>
-          )}
-        </div>
+            negative(row.commissions)
+          ),
+        )}
         <div className="result-profit-row">
           <dt>
             Ganancia neta
@@ -213,6 +360,11 @@ function ResultMonth({
       </dl>
     </article>
   );
+}
+
+/** El período de una tarjeta del resultado: el año entero o un mes. */
+function resultPeriod(row: MonthlyResult) {
+  return row.month.endsWith('-00') ? String(row.year) : row.month;
 }
 
 export function AccountBoard({
@@ -275,6 +427,13 @@ export function AccountBoard({
   const [busy, B] = useState(false);
   const [error, E] = useState('');
   const [cashoutOpen, setCashoutOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState<SituationColumn | null>(null);
+  /** Fila del resultado abierta: qué suma y en qué período. */
+  const [resultOpen, setResultOpen] = useState<{
+    line: ResultLine;
+    period: string;
+    title: string;
+  } | null>(null);
   const [entryOpen, setEntryOpen] = useState(false);
   const [cashout, C] = useState({
     partner_id: data.partners.find((partner) => !partner.archived)?.id || '',
@@ -289,6 +448,7 @@ export function AccountBoard({
     supplier_id: '',
     order_id: '',
     order_item_ids: [] as string[],
+    stock_movement_ids: [] as string[],
     receipt: '',
     amount: '',
     currency: data.currency === 'ARS' ? 'ARS' : 'USD',
@@ -477,6 +637,8 @@ export function AccountBoard({
       partner_id: partners[0]?.id || '',
       supplier_id: suppliers[0]?.id || '',
       order_id: '',
+      order_item_ids: [],
+      stock_movement_ids: [],
       receipt: '',
       amount: '',
       currency: data.currency === 'ARS' ? 'ARS' : 'USD',
@@ -803,9 +965,110 @@ export function AccountBoard({
       </>
     );
   }
+  const partnerNames = new Map(data.partners.map((p) => [p.id, p.name]));
+  const resultRows = resultOpen
+    ? resultDetail(
+        resultOpen.line,
+        resultOpen.period,
+        data.orders,
+        data.expenses,
+        data.entries || [],
+        data.currency,
+        {
+          customers: customerNames,
+          suppliers: supplierNames,
+          partners: partnerNames,
+        },
+      )
+    : [];
+  const helpDialog = (
+    <Dialog
+      open={!!helpOpen}
+      onOpenChange={(open) => {
+        if (!open) setHelpOpen(null);
+      }}
+    >
+      <DialogContent className="crm-dialog crm-dialog-help">
+        <DialogHeader>
+          <DialogTitle>{helpOpen ? SITUATION_HELP[helpOpen].title : ''}</DialogTitle>
+          <DialogDescription>Situación financiera</DialogDescription>
+        </DialogHeader>
+        <div className="help-body">{helpOpen ? SITUATION_HELP[helpOpen].body : null}</div>
+      </DialogContent>
+    </Dialog>
+  );
+  const resultDialog = (
+    <Dialog
+      open={!!resultOpen}
+      onOpenChange={(open) => {
+        if (!open) setResultOpen(null);
+      }}
+    >
+      <DialogContent className="crm-dialog crm-dialog-result max-[767px]:top-0 max-[767px]:left-0 max-[767px]:right-0 max-[767px]:bottom-0 max-[767px]:translate-x-0 max-[767px]:translate-y-0 max-[767px]:w-full max-[767px]:max-w-none max-[767px]:h-dvh max-[767px]:max-h-dvh max-[767px]:rounded-none max-[767px]:animate-none">
+        <DialogHeader>
+          <DialogTitle>
+            {resultOpen ? RESULT_LINE_LABELS[resultOpen.line] : ''}
+          </DialogTitle>
+          <DialogDescription>
+            {resultOpen?.title} · {resultRows.length}{' '}
+            {resultRows.length === 1 ? 'registro' : 'registros'}
+          </DialogDescription>
+        </DialogHeader>
+        {resultRows.length ? (
+          <ul className="result-detail">
+            {resultRows.map((row) => {
+              const ref = row.ref;
+              const content = (
+                <>
+                  <span className="result-detail-main">
+                    <b>{row.label}</b>
+                    <small>
+                      {formatDate(row.date)}
+                      {row.detail ? ` · ${row.detail}` : ''}
+                    </small>
+                  </span>
+                  <span className="result-detail-amount">{money(row.amount)}</span>
+                </>
+              );
+              return (
+                <li key={row.key}>
+                  {ref && onOpenMovement ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResultOpen(null);
+                        onOpenMovement(ref);
+                      }}
+                    >
+                      {content}
+                    </button>
+                  ) : (
+                    <div>{content}</div>
+                  )}
+                </li>
+              );
+            })}
+            <li className="result-detail-total">
+              <div>
+                <span className="result-detail-main">
+                  <b>Total</b>
+                </span>
+                <span className="result-detail-amount">
+                  {money(resultRows.reduce((sum, row) => sum + row.amount, 0))}
+                </span>
+              </div>
+            </li>
+          </ul>
+        ) : (
+          <p className="hint">No hay registros en este período.</p>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
   if (view === 'resultados') {
     return (
       <div className="account-board">
+        {resultDialog}
         <ErrorBox message={error} />
         <section className="panel account-sheet">
           <div className="panel-heading">
@@ -820,6 +1083,13 @@ export function AccountBoard({
                 money={money}
                 busy={busy}
                 onSave={(kind, amount) => saveMonth(row.month, kind, amount)}
+                onOpen={(line) =>
+                  setResultOpen({
+                    line,
+                    period: resultPeriod(row),
+                    title: `${row.label} ${row.year}`,
+                  })
+                }
               />
             ))}
           </div>
@@ -982,6 +1252,16 @@ export function AccountBoard({
                   row={previewRow}
                   money={money}
                   busy={busy}
+                  onOpen={(line) =>
+                    setResultOpen({
+                      line,
+                      period: resultPeriod(previewRow),
+                      title:
+                        previewRow.label === 'Año'
+                          ? `Año ${previewRow.year}`
+                          : `${previewRow.label} ${previewRow.year}`,
+                    })
+                  }
                   onSave={
                     monthIndex === ALL_MONTHS
                       ? undefined
@@ -1010,11 +1290,21 @@ export function AccountBoard({
                     <TableHeader>
                       <TableRow>
                         <TableHead>Socio</TableHead>
-                        <TableHead>Inversión</TableHead>
-                        <TableHead>Capital recuperado</TableHead>
-                        <TableHead>Pendiente</TableHead>
-                        <TableHead>Ganancia</TableHead>
-                        <TableHead>Liquidación</TableHead>
+                        <TableHead>
+                          <HelpTitle column="investment" onHelp={setHelpOpen} />
+                        </TableHead>
+                        <TableHead>
+                          <HelpTitle column="recovered" onHelp={setHelpOpen} />
+                        </TableHead>
+                        <TableHead>
+                          <HelpTitle column="pending" onHelp={setHelpOpen} />
+                        </TableHead>
+                        <TableHead>
+                          <HelpTitle column="profit" onHelp={setHelpOpen} />
+                        </TableHead>
+                        <TableHead>
+                          <HelpTitle column="settlement" onHelp={setHelpOpen} />
+                        </TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -1056,19 +1346,35 @@ export function AccountBoard({
                       </div>
                       <dl className="record-card-facts">
                         <div>
-                          <dt>Inversión</dt>
+                          <dt>
+                            <HelpTitle column="investment" onHelp={setHelpOpen} />
+                          </dt>
                           <dd>{money(row.investment)}</dd>
                         </div>
                         <div>
-                          <dt>Recuperado</dt>
+                          <dt>
+                            <HelpTitle column="recovered" label="Recuperado" onHelp={setHelpOpen} />
+                          </dt>
                           <dd>{row.recovered ? money(row.recovered) : '—'}</dd>
                         </div>
                         <div>
-                          <dt>Ganancia</dt>
+                          <dt>
+                            <HelpTitle column="pending" onHelp={setHelpOpen} />
+                          </dt>
+                          <dd className={row.pending > 0 ? 'money-neg' : ''}>
+                            {money(row.pending)}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>
+                            <HelpTitle column="profit" onHelp={setHelpOpen} />
+                          </dt>
                           <dd>{money(row.profit)}</dd>
                         </div>
                         <div>
-                          <dt>Liquidación</dt>
+                          <dt>
+                            <HelpTitle column="settlement" onHelp={setHelpOpen} />
+                          </dt>
                           <dd>{money(row.settlement)}</dd>
                         </div>
                       </dl>
@@ -1190,6 +1496,8 @@ export function AccountBoard({
           </section>
         </>
       )}
+      {resultDialog}
+      {helpDialog}
       <Dialog
         open={cashoutOpen}
         onOpenChange={(open) => {
@@ -1360,6 +1668,10 @@ export function AccountBoard({
                       entry.concept === 'pago_proveedor' && entry.order_id
                         ? entry.order_item_ids
                         : [],
+                    stock_movement_ids:
+                      entry.concept === 'pago_proveedor' && !entry.order_id
+                        ? entry.stock_movement_ids
+                        : [],
                     receipt: entry.receipt,
                     amount,
                     currency: entry.currency,
@@ -1372,6 +1684,7 @@ export function AccountBoard({
                       detail: '',
                       order_id: '',
                       order_item_ids: [],
+                      stock_movement_ids: [],
                       receipt: '',
                       amount: '',
                       fx_rate: '',
@@ -1433,6 +1746,7 @@ export function AccountBoard({
                             supplier_id: value,
                             order_id: '',
                             order_item_ids: [],
+                            stock_movement_ids: [],
                           })
                         }
                         options={suppliers.map((supplier) => ({
@@ -1463,6 +1777,7 @@ export function AccountBoard({
                           ...entry,
                           order_id: orderId,
                           order_item_ids: payable.map((item) => item.id),
+                          stock_movement_ids: [],
                           amount: payable.length
                             ? decimal(
                                 payable.reduce(
@@ -1508,6 +1823,30 @@ export function AccountBoard({
                               : entry.detail,
                           });
                         }}
+                      />
+                    </Field>
+                  ) : null}
+                  {!entry.order_id ? (
+                    <Field label="Cargas de stock que paga" wide>
+                      <StockLoadPicker
+                        choices={stockLoadChoices(
+                          data.movements,
+                          data.products,
+                          data.entries || [],
+                          entry.supplier_id || suppliers[0]?.id || '',
+                        )}
+                        selectedIds={entry.stock_movement_ids}
+                        currency={entry.currency}
+                        onChange={(ids, selectedCost) =>
+                          setEntry({
+                            ...entry,
+                            stock_movement_ids: ids,
+                            amount:
+                              selectedCost && !entry.amount
+                                ? decimal(selectedCost)
+                                : entry.amount,
+                          })
+                        }
                       />
                     </Field>
                   ) : null}
@@ -1783,6 +2122,7 @@ export function MovementForm({
       supplier_id: entry?.supplier_id || suppliers[0]?.id || '',
       order_id: entry?.order_id || '',
       order_item_ids: fallbackIds,
+      stock_movement_ids: entry?.stock_movement_ids || [],
       receipt: entry?.receipt || '',
       amount: decimal(entry?.amount || 0),
       currency: (entry?.currency ||
@@ -1895,6 +2235,10 @@ export function MovementForm({
                   entryForm.concept === 'pago_proveedor' && entryForm.order_id
                     ? entryForm.order_item_ids
                     : [],
+                stock_movement_ids:
+                  entryForm.concept === 'pago_proveedor' && !entryForm.order_id
+                    ? entryForm.stock_movement_ids
+                    : [],
                 receipt: entryForm.receipt,
                 amount,
                 currency: entryForm.currency,
@@ -1989,6 +2333,7 @@ export function MovementForm({
                       supplier_id: value,
                       order_id: '',
                       order_item_ids: [],
+                      stock_movement_ids: [],
                     })
                   }
                   options={suppliers.map((supplier) => ({
@@ -2013,6 +2358,7 @@ export function MovementForm({
                       ...entryForm,
                       order_id: orderId,
                       order_item_ids: payable.map((item) => item.id),
+                      stock_movement_ids: [],
                       amount: payable.length
                         ? decimal(
                             payable.reduce((sum, item) => sum + item.cost, 0),
@@ -2055,6 +2401,24 @@ export function MovementForm({
                           : entryForm.detail,
                       });
                     }}
+                  />
+                </Field>
+              ) : null}
+              {!entryForm.order_id ? (
+                <Field label="Cargas de stock que paga" wide>
+                  <StockLoadPicker
+                    choices={stockLoadChoices(
+                      data.movements,
+                      data.products,
+                      data.entries || [],
+                      entryForm.supplier_id,
+                      entry?.id || '',
+                    )}
+                    selectedIds={entryForm.stock_movement_ids}
+                    currency={entryForm.currency}
+                    onChange={(ids) =>
+                      setEntryForm({ ...entryForm, stock_movement_ids: ids })
+                    }
                   />
                 </Field>
               ) : null}

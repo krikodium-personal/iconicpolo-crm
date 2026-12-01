@@ -287,6 +287,16 @@ export type AccountEntry = {
   order_item_ids?: string[];
   /** Ingreso de stock que originó este pago a proveedor. */
   stock_movement_id?: string;
+  /**
+   * 1 = anticipo de un producto de stock que todavía no se entregó: no es
+   * gasto hundido. Al cargar el stock se vincula con `stock_movement_id`.
+   */
+  stock_advance?: number;
+  /**
+   * Cargas de stock que paga este pago a proveedor cargado a mano. Esas
+   * cargas quedan pagadas por este socio y no tienen pago automático.
+   */
+  stock_movement_ids?: string[];
   receipt?: string;
   amount: number;
   currency: 'ARS' | 'USD';

@@ -38,10 +38,7 @@ export type MonthlyResult = {
   label: string;
   billed: number;
   cost: number;
-  /**
-   * Suma de ganancias positivas de pedidos de venta (total − costo del
-   * pedido, solo si da > 0). Incluye pedidos aún no cobrados.
-   */
+  /** Facturación − costo: lo que dejaron las ventas cobradas. */
   grossProfit: number;
   /**
    * MKT total: gastos publicitarios (`account_entries`) + costos de
@@ -51,6 +48,11 @@ export type MonthlyResult = {
   /** Parte de `mkt` que viene de pedidos de sponsoreo (no editable). */
   sponsorship: number;
   commissions: number;
+  /**
+   * Gastos operativos: gastos extras, otros y pagos a proveedor sin pedido ni
+   * ingreso de stock.
+   */
+  operating: number;
   profit: number;
   margin: number | null;
   orders: number;
@@ -197,6 +199,7 @@ export function yearSheet(year: number, results: MonthlyResult[]) {
         mkt: 0,
         sponsorship: 0,
         commissions: 0,
+        operating: 0,
         profit: 0,
         margin: null,
         orders: 0,
@@ -247,6 +250,42 @@ export function isSponsoredOrderPayment(
   );
 }
 
+/**
+ * Criterio contable (definido el 2026-12-01):
+ *
+ * - Todo pedido tiene sus costos. Al cobrarse, ese costo se le devuelve a
+ *   quien lo pagó (el stock o el proveedor que lo fabricó) y el resto se
+ *   reparte entre los socios según sus porcentajes.
+ * - Lo que no es costo de un pedido —publicidad, sponsoreos, gastos extras,
+ *   otros y pagos a proveedor sin pedido ni ingreso de stock— es un gasto
+ *   hundido: se le devuelve a quien lo pagó y resta de la ganancia que se
+ *   reparte.
+ *
+ * Un gasto hundido cargado como movimiento de Cuenta. Entra al resultado
+ * mensual (MKT o gastos operativos), así que en “En cuenta” se descuenta por
+ * esa vía y no otra vez como movimiento.
+ */
+export function isSunkEntry(
+  entry: Pick<
+    AccountEntry,
+    | 'concept'
+    | 'order_id'
+    | 'stock_movement_id'
+    | 'stock_movement_ids'
+    | 'stock_advance'
+  >,
+) {
+  // Pagar stock (o anticiparlo) no es gasto: será costo del producto al venderse.
+  if (entry.concept === 'pago_proveedor')
+    return (
+      !entry.order_id &&
+      !entry.stock_movement_id &&
+      !entry.stock_movement_ids?.length &&
+      !entry.stock_advance
+    );
+  return true;
+}
+
 /** Movimientos de cuenta que sí mueven caja / En cuenta. */
 export function cashAccountEntries(
   entries: AccountEntry[],
@@ -260,19 +299,25 @@ export function cashoutTotal(cashouts: PartnerCashout[]) {
 }
 
 /**
- * Cobros que alimentan “En cuenta”: facturado − MKT − comisiones.
- * MKT ya incluye el costo de pedidos sponsoreo. El costo de ventas cobradas
- * no se resta acá: ese egreso cuenta como movimiento (pago proveedor, etc.).
+ * Cobros que alimentan “En cuenta”: facturado − MKT − comisiones − gastos
+ * operativos. MKT ya incluye el costo de pedidos sponsoreo y los gastos
+ * publicitarios. El costo de ventas cobradas no se resta acá: ese egreso
+ * cuenta como movimiento (pago proveedor).
  */
 export function accountInflow(totals: {
   billed: number;
   mkt: number;
   commissions: number;
+  operating?: number;
 }) {
-  return totals.billed - totals.mkt - totals.commissions;
+  return totals.billed - totals.mkt - totals.commissions - (totals.operating || 0);
 }
 
-/** Dinero en cuenta = cobros netos − cashouts − movimientos (sin pagos de sponsoreo). */
+/**
+ * Dinero en cuenta = cobros netos − cashouts − movimientos. Sin los pagos de
+ * sponsoreo (ya están en MKT) ni los conceptos del resultado (publicidad,
+ * gastos extras, otros), que ya se restaron en `accountInflow`.
+ */
 export function remainingProfit(
   inflow: number,
   cashouts: PartnerCashout[],
@@ -283,7 +328,12 @@ export function remainingProfit(
   return (
     inflow -
     cashoutTotal(cashouts) -
-    entryTotal(cashAccountEntries(entries, orders), currency)
+    entryTotal(
+      cashAccountEntries(entries, orders).filter(
+        (entry) => !isSunkEntry(entry),
+      ),
+      currency,
+    )
   );
 }
 
@@ -431,6 +481,7 @@ export function monthlyResults(
       mkt: number;
       sponsorship: number;
       commissions: number;
+      operating: number;
       orders: number;
     }
   >();
@@ -442,6 +493,7 @@ export function monthlyResults(
       mkt: 0,
       sponsorship: 0,
       commissions: 0,
+      operating: 0,
       orders: 0,
     };
     buckets.set(key, current);
@@ -451,12 +503,8 @@ export function monthlyResults(
     const row = bucket(monthKey(order.date));
     row.billed += order.paid;
     row.cost += order.cost;
+    row.grossProfit += order.paid - order.cost;
     row.orders += 1;
-  }
-  for (const order of saleOrders(orders)) {
-    const row = bucket(monthKey(order.date));
-    const orderProfit = order.total - order.cost;
-    if (orderProfit > 0) row.grossProfit += orderProfit;
   }
   for (const order of sponsoredOrders(orders)) {
     const row = bucket(monthKey(order.date));
@@ -465,9 +513,10 @@ export function monthlyResults(
     row.orders += 1;
   }
   for (const entry of entries) {
-    if (entry.concept !== 'gasto_publicitario') continue;
-    const row = bucket(monthKey(entry.date));
-    row.mkt += amountIn(entry, currency);
+    if (entry.concept === 'gasto_publicitario')
+      bucket(monthKey(entry.date)).mkt += amountIn(entry, currency);
+    else if (isSunkEntry(entry))
+      bucket(monthKey(entry.date)).operating += amountIn(entry, currency);
   }
   for (const expense of expenses) {
     const row = bucket(monthKey(expense.date));
@@ -477,7 +526,8 @@ export function monthlyResults(
   return [...buckets.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([month, row]) => {
-      const profit = row.billed - row.cost - row.mkt - row.commissions;
+      const profit =
+        row.billed - row.cost - row.mkt - row.commissions - row.operating;
       return {
         month,
         year: Number(month.slice(0, 4)),
@@ -489,6 +539,7 @@ export function monthlyResults(
         mkt: row.mkt,
         sponsorship: row.sponsorship,
         commissions: row.commissions,
+        operating: row.operating,
         profit,
         margin: row.billed
           ? Math.round((profit / row.billed) * 10000) / 100
@@ -507,7 +558,8 @@ export function totalsOf(
   const mkt = rows.reduce((sum, row) => sum + row.mkt, 0);
   const sponsorship = rows.reduce((sum, row) => sum + row.sponsorship, 0);
   const commissions = rows.reduce((sum, row) => sum + row.commissions, 0);
-  const profit = billed - cost - mkt - commissions;
+  const operating = rows.reduce((sum, row) => sum + row.operating, 0);
+  const profit = billed - cost - mkt - commissions - operating;
   return {
     billed,
     cost,
@@ -515,6 +567,7 @@ export function totalsOf(
     mkt,
     sponsorship,
     commissions,
+    operating,
     profit,
     margin: billed ? Math.round((profit / billed) * 10000) / 100 : null,
     orders: rows.reduce((sum, row) => sum + row.orders, 0),
@@ -614,9 +667,11 @@ export function accountLedger(
         actor: names.get(entry.created_by || '') || undefined,
         notes: orderNumber
           ? `Pedido ${orderNumber}`
-          : entry.stock_movement_id
+          : entry.stock_movement_id || entry.stock_movement_ids?.length
             ? 'Ingreso de stock'
-            : '',
+            : entry.stock_advance
+              ? 'Anticipo de stock'
+              : '',
         receipt: entry.receipt || '',
         fx_rate: entry.fx_rate || 0,
         amount_ars: entry.amount_ars || 0,
@@ -991,8 +1046,15 @@ export function financialSituation(
   const productCost = new Map(products.map((p) => [p.id, p.cost]));
   const investment = new Map<string, number>();
   const recovered = new Map<string, number>();
+  // Cargas con su pago registrado (automático o manual): la inversión es el
+  // pago, no la carga.
   const linkedLoads = new Set(
-    entries.map((entry) => entry.stock_movement_id).filter(Boolean),
+    entries
+      .flatMap((entry) => [
+        entry.stock_movement_id,
+        ...(entry.stock_movement_ids || []),
+      ])
+      .filter(Boolean),
   );
   function add(map: Map<string, number>, id: string, amount: number) {
     if (!id || !amount) return;
@@ -1009,9 +1071,25 @@ export function financialSituation(
     const unit = movement.unit_cost || productCost.get(movement.product_id) || 0;
     add(investment, movement.paid_partner_id, unit * movement.quantity);
   }
-  for (const entry of cashAccountEntries(entries, orders)) {
+  // Todo lo que pagó cada socio, también lo de pedidos sponsoreo.
+  for (const entry of entries) {
     if (!entry.partner_id) continue;
     add(investment, entry.partner_id, amountIn(entry, currency));
+    // Gasto hundido: se le devuelve a quien lo pagó apenas se carga.
+    if (isSunkEntry(entry))
+      add(recovered, entry.partner_id, amountIn(entry, currency));
+  }
+  // El sponsoreo es gasto hundido: no se cobra, y su costo vuelve igual a
+  // quien lo pagó.
+  for (const order of sponsoredOrders(orders)) {
+    for (const [partnerId, amount] of orderCostAttributionByPartner(
+      order,
+      movements,
+      entries,
+      currency,
+    )) {
+      add(recovered, partnerId, amount);
+    }
   }
   for (const order of collectedOrders(orders)) {
     for (const [partnerId, amount] of orderCostRecoveryByPartner(
@@ -1044,3 +1122,120 @@ export function financialSituation(
     });
 }
 
+
+/** Las filas del resultado que se pueden abrir para ver qué suman. */
+export type ResultLine =
+  | 'billed'
+  | 'cost'
+  | 'grossProfit'
+  | 'sponsorship'
+  | 'ads'
+  | 'operating'
+  | 'commissions';
+
+export const RESULT_LINE_LABELS: Record<ResultLine, string> = {
+  billed: 'Facturación',
+  cost: 'Costo',
+  grossProfit: 'Ganancia bruta',
+  sponsorship: 'Sponsoreo',
+  ads: 'Gastos publicitarios',
+  operating: 'Gastos operativos',
+  commissions: 'Comisiones',
+};
+
+export type ResultDetailRow = {
+  key: string;
+  date: string;
+  label: string;
+  detail: string;
+  amount: number;
+  /** Para abrir el pedido o el movimiento desde la lista. */
+  ref?: MovementRef;
+  order_id?: string;
+};
+
+/**
+ * Lo que suma una fila del resultado en un período (`2026` o `2026-10`).
+ * Usa los mismos criterios que `monthlyResults`: cada lista suma exactamente
+ * lo que muestra su fila.
+ */
+export function resultDetail(
+  line: ResultLine,
+  period: string,
+  orders: Order[],
+  expenses: AccountExpense[],
+  entries: AccountEntry[] = [],
+  currency?: string,
+  names: {
+    customers?: Map<string, string>;
+    suppliers?: Map<string, string>;
+    partners?: Map<string, string>;
+  } = {},
+): ResultDetailRow[] {
+  const inPeriod = (date: string) => date.startsWith(period);
+  const customer = (order: Order) =>
+    names.customers?.get(order.customer_id) || 'Sin cliente';
+  const orderRow = (order: Order, amount: number): ResultDetailRow => ({
+    key: order.id,
+    date: order.date,
+    // Arriba el cliente; abajo, junto a la fecha, el número de pedido.
+    label: customer(order),
+    detail: order.number,
+    amount,
+    order_id: order.id,
+  });
+  const entryRow = (entry: AccountEntry): ResultDetailRow => ({
+    key: entry.id,
+    date: entry.date,
+    label: conceptLabel(
+      entry.concept,
+      entry.detail,
+      names.suppliers?.get(entry.supplier_id || '') || '',
+    ),
+    detail: names.partners?.get(entry.partner_id)
+      ? `Pagó ${names.partners.get(entry.partner_id)}`
+      : '',
+    amount: amountIn(entry, currency),
+    ref: { source: 'entry', id: entry.id },
+  });
+  const expenseRow = (expense: AccountExpense): ResultDetailRow => ({
+    key: expense.id,
+    date: expense.date,
+    label: expense.kind === 'mkt' ? 'MKT (carga mensual)' : 'Comisiones (carga mensual)',
+    detail: expense.notes,
+    amount: expense.amount,
+  });
+  let rows: ResultDetailRow[] = [];
+  const collected = collectedOrders(orders).filter((o) => inPeriod(o.date));
+  if (line === 'billed') rows = collected.map((o) => orderRow(o, o.paid));
+  else if (line === 'cost') rows = collected.map((o) => orderRow(o, o.cost));
+  else if (line === 'grossProfit')
+    rows = collected.map((o) => orderRow(o, o.paid - o.cost));
+  else if (line === 'sponsorship')
+    rows = sponsoredOrders(orders)
+      .filter((o) => inPeriod(o.date))
+      .map((o) => orderRow(o, o.cost));
+  else if (line === 'ads')
+    rows = [
+      ...entries
+        .filter((e) => e.concept === 'gasto_publicitario' && inPeriod(e.date))
+        .map(entryRow),
+      ...expenses
+        .filter((e) => e.kind === 'mkt' && inPeriod(e.date))
+        .map(expenseRow),
+    ];
+  else if (line === 'operating')
+    rows = entries
+      .filter(
+        (e) =>
+          e.concept !== 'gasto_publicitario' && isSunkEntry(e) && inPeriod(e.date),
+      )
+      .map(entryRow);
+  else if (line === 'commissions')
+    rows = expenses
+      .filter((e) => e.kind === 'comisiones' && inPeriod(e.date))
+      .map(expenseRow);
+  return rows.sort(
+    (a, b) => a.date.localeCompare(b.date) || a.label.localeCompare(b.label),
+  );
+}

@@ -42,6 +42,8 @@ import {
 } from '@/lib/types';
 import { decimal, formatMoney, parseDecimal } from '@/lib/money';
 import { orderProductionItems } from '@/lib/account';
+import { describeConfigured, stockUnitCost } from '@/lib/configure';
+import type { AccountEntry, Movement, Product } from '@/lib/types';
 function selectFieldInput(e: { target: EventTarget }) {
   const input = e.target;
   if (!(input instanceof HTMLInputElement) || input.readOnly || input.disabled)
@@ -367,6 +369,106 @@ export function OrderProductionItemPicker({
               {item.cost > 0
                 ? ` · ${formatMoney(item.cost, currency || order.currency)}`
                 : ''}
+            </small>
+          </span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+export type StockLoadChoice = {
+  id: string;
+  label: string;
+  detail: string;
+  cost: number;
+};
+
+/**
+ * Cargas de stock (ingresos) del proveedor que un pago manual puede cubrir:
+ * las que no están tomadas por otro pago manual. Más nuevas primero.
+ */
+export function stockLoadChoices(
+  movements: Movement[],
+  products: Product[],
+  entries: AccountEntry[],
+  supplierId: string,
+  exceptEntryId = '',
+): StockLoadChoice[] {
+  const taken = new Set(
+    entries
+      .filter((entry) => entry.id !== exceptEntryId)
+      .flatMap((entry) => entry.stock_movement_ids || []),
+  );
+  const byId = new Map(products.map((product) => [product.id, product]));
+  return movements
+    .filter(
+      (movement) =>
+        movement.quantity > 0 &&
+        !movement.order_id &&
+        !taken.has(movement.id) &&
+        (!supplierId || movement.supplier_id === supplierId),
+    )
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .flatMap((movement) => {
+      const product = byId.get(movement.product_id);
+      if (!product) return [];
+      const unit = stockUnitCost(product, movement.config || {}, movement.unit_cost).cost;
+      const config = describeConfigured(product, movement.config || {});
+      return [
+        {
+          id: movement.id,
+          label: config ? `${product.name} · ${config}` : product.name,
+          detail: `${movement.quantity} ud. · ${formatDate(movement.created_at.slice(0, 10))}`,
+          cost: unit * movement.quantity,
+        },
+      ];
+    });
+}
+
+/** Elegir qué cargas de stock paga un pago a proveedor. */
+export function StockLoadPicker({
+  choices,
+  selectedIds,
+  onChange,
+  currency,
+}: {
+  choices: StockLoadChoice[];
+  selectedIds: string[];
+  onChange: (ids: string[], selectedCost: number) => void;
+  currency: string;
+}) {
+  // Las ya asociadas se muestran aunque el proveedor no coincida.
+  if (!choices.length) {
+    return (
+      <p className="hint">
+        No hay cargas de stock de este proveedor sin pago asociado.
+      </p>
+    );
+  }
+  const selected = new Set(selectedIds);
+  function toggle(id: string, on: boolean) {
+    const next = on
+      ? [...selectedIds, id]
+      : selectedIds.filter((row) => row !== id);
+    const cost = choices
+      .filter((row) => next.includes(row.id))
+      .reduce((sum, row) => sum + row.cost, 0);
+    onChange(next, cost);
+  }
+  return (
+    <div className="order-payment-items">
+      {choices.map((choice) => (
+        <label className="check" key={choice.id}>
+          <Checkbox
+            checked={selected.has(choice.id)}
+            onCheckedChange={(value) => toggle(choice.id, value === true)}
+          />
+          <span>
+            <b>{choice.label}</b>
+            <small>
+              {choice.detail}
+              {choice.cost > 0 ? ` · ${formatMoney(choice.cost, currency)}` : ''}
             </small>
           </span>
         </label>

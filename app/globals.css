@@ -778,6 +778,87 @@ h3 {
 .result-profit-row {
   grid-column: auto;
 }
+/* Resultado en dos partes: Ventas y Gastos, y abajo la ganancia neta. */
+.result-month dl > .result-section {
+  display: block;
+  padding: 18px 0 6px;
+  border-top: 0;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #17292b;
+}
+.result-month dl > .result-section:first-child {
+  padding-top: 0;
+}
+.result-month .result-line.is-clickable {
+  cursor: pointer;
+  margin: 0 -8px;
+  padding-left: 8px;
+  padding-right: 8px;
+  border-radius: 6px;
+}
+.result-month .result-line.is-clickable:hover,
+.result-month .result-line.is-clickable:focus-visible {
+  background: #f3f6f2;
+  outline: none;
+}
+.result-month .result-subtotal dd {
+  font-weight: 650;
+}
+.result-month dl > .result-profit-row {
+  margin-top: 8px;
+  border-top: 2px solid #dfe6dd;
+}
+.crm-dialog-result {
+  max-width: 560px;
+}
+.result-detail {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: min(60vh, 560px);
+  overflow-y: auto;
+}
+.result-detail li > button,
+.result-detail li > div {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 4px;
+  border: 0;
+  border-top: 1px solid #eef1ee;
+  background: none;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+.result-detail li > button {
+  cursor: pointer;
+}
+.result-detail li > button:hover {
+  background: #f3f6f2;
+}
+.result-detail-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.result-detail-main small {
+  color: #6a7e72;
+  font-size: 12px;
+}
+.result-detail-amount {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.result-detail-total > div {
+  border-top: 2px solid #dfe6dd !important;
+  font-weight: 650;
+}
 .sheet-profit {
   font-weight: 700;
   font-size: 20px;
@@ -4716,4 +4797,45 @@ button.order-stock-pick strong,
     width: 48px;
     height: 48px;
   }
+}
+
+/* Ayuda de las columnas de Situación financiera. */
+.help-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.help-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: #93a39a;
+  cursor: pointer;
+}
+.help-button:hover,
+.help-button:focus-visible {
+  color: #17292b;
+  background: #eef1ee;
+  outline: none;
+}
+.crm-dialog-help {
+  max-width: 480px;
+}
+.help-body p {
+  margin: 0 0 10px;
+  line-height: 1.5;
+}
+.help-body ul {
+  margin: 0 0 10px;
+  padding-left: 18px;
+  line-height: 1.5;
+}
+.help-body li {
+  margin-bottom: 6px;
 }
