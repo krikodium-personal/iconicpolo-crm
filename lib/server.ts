@@ -53,7 +53,7 @@ import {
 } from './cabezada';
 import { whatsappGroup } from './whatsapp';
 import { setPartnerAccess } from './auth';
-import { nuevoCodigoLista } from './lista-direccion';
+import { nuevoCodigoLista, nuevoCodigoCashflow } from './lista-direccion';
 import {
   configuredKindOf,
   extraTotals,
@@ -368,8 +368,18 @@ export async function ensurePriceLists() {
     "code text NOT NULL DEFAULT ''",
   );
   if (listAlter) await listAlter.run();
+  const ordersCodeAlter = await addColumn(
+    'price_lists',
+    await columnNames('price_lists'),
+    'orders_code',
+    "orders_code text NOT NULL DEFAULT ''",
+  );
+  if (ordersCodeAlter) await ordersCodeAlter.run();
   await stmt(
     "CREATE UNIQUE INDEX IF NOT EXISTS price_lists_code ON price_lists(code) WHERE code <> ''",
+  ).run();
+  await stmt(
+    "CREATE UNIQUE INDEX IF NOT EXISTS price_lists_orders_code ON price_lists(orders_code) WHERE orders_code <> ''",
   ).run();
   const existing = await stmt(
     'SELECT COUNT(*) n FROM price_lists',
@@ -636,6 +646,16 @@ async function assignPriceListCodes() {
     await stmt(
       "UPDATE price_lists SET code=? WHERE id=? AND code=''",
       nuevoCodigoLista(),
+      id,
+    ).run();
+  }
+  const sinCodigoPedidos = await stmt(
+    "SELECT id FROM price_lists WHERE orders_code = ''",
+  ).all<{ id: string }>();
+  for (const { id } of sinCodigoPedidos.results) {
+    await stmt(
+      "UPDATE price_lists SET orders_code=? WHERE id=? AND orders_code=''",
+      nuevoCodigoCashflow(),
       id,
     ).run();
   }
@@ -1449,6 +1469,8 @@ export async function allData() {
         version: Number(list.version) || 1,
         sort: Number(list.sort) || 0,
         code: typeof list.code === 'string' ? list.code : '',
+        orders_code:
+          typeof list.orders_code === 'string' ? list.orders_code : '',
       } as PriceList;
     }),
     movements: m.results.map((r) => {
@@ -2935,12 +2957,13 @@ export async function mutate(
       ).first<{ n: number }>();
       const id = crypto.randomUUID();
       await stmt(
-        'INSERT INTO price_lists(id,name,discount,archived,version,sort,code) VALUES(?,?,?,0,1,?,?)',
+        'INSERT INTO price_lists(id,name,discount,archived,version,sort,code,orders_code) VALUES(?,?,?,0,1,?,?,?)',
         id,
         name,
         discount,
         (maxSort?.n ?? -1) + 1,
         nuevoCodigoLista(),
+        nuevoCodigoCashflow(),
       ).run();
       return { id };
     }

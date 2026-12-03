@@ -37,3 +37,30 @@ export function codigoDeDireccion(direccion: string) {
   const codigo = direccion.slice(direccion.lastIndexOf('-') + 1);
   return codigo.length === LARGO_CODIGO_LISTA && /^[a-z0-9]+$/.test(codigo) ? codigo : '';
 }
+
+/**
+ * Cashflow de pedidos de una lista: /cashflow/<nombre>-<código>. El código es
+ * otro y más largo que el de la lista pública, porque esta página muestra
+ * clientes y montos: compartir la lista de precios no da acceso a los pedidos.
+ */
+export const LARGO_CODIGO_CASHFLOW = 12;
+
+export function nuevoCodigoCashflow() {
+  const bytes = crypto.getRandomValues(new Uint8Array(LARGO_CODIGO_CASHFLOW));
+  return Array.from(bytes, (b) => ALFABETO[b % ALFABETO.length]).join('');
+}
+
+/** Lo que va después de /cashflow/, o '' si la lista todavía no tiene código. */
+export function direccionCashflow(lista: { name: string; orders_code?: string }) {
+  if (!lista.orders_code) return '';
+  const slug = slugDeNombre(lista.name);
+  return slug ? `${slug}-${lista.orders_code}` : lista.orders_code;
+}
+
+/** El código de cashflow al final de una dirección, o ''. */
+export function codigoDeCashflow(direccion: string) {
+  const codigo = direccion.slice(direccion.lastIndexOf('-') + 1);
+  return codigo.length === LARGO_CODIGO_CASHFLOW && /^[a-z0-9]+$/.test(codigo)
+    ? codigo
+    : '';
+}

@@ -107,6 +107,8 @@ export type PriceList = {
   sort: number;
   /** Código de la dirección pública (/lista/<nombre>-<código>). */
   code: string;
+  /** Código secreto del cashflow de pedidos (/cashflow/<nombre>-<código>). */
+  orders_code?: string;
 };
 export type Product = {
   id: string;

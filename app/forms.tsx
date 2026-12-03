@@ -62,7 +62,7 @@ import {
   type MovementRef,
 } from '@/lib/account';
 import { closedFields, findVariantProduct, skuFields } from '@/lib/variants';
-import { direccionLista } from '@/lib/lista-direccion';
+import { direccionLista, direccionCashflow } from '@/lib/lista-direccion';
 import {
   configuredKindOf,
   defaultConfig,
@@ -5661,7 +5661,8 @@ function PriceListsSettings({
         Definí descuentos genéricos (Friends & Family, Organizaciones,
         Promoción, etc.). Se pueden aplicar al pedido o a cada ítem; en el
         producto podés fijar un precio exacto por lista. Cada lista activa
-        tiene una página pública para compartir con organizaciones.
+        tiene una página pública para compartir con organizaciones y un
+        cashflow privado con los pedidos hechos con esa lista.
       </p>
       {lists.length ? (
         <ul className="settings-partners">
@@ -5769,6 +5770,53 @@ function PriceListsSettings({
                     >
                       {copiedId === list.id ? 'Copiado' : 'Copiar enlace'}
                     </button>
+                    {direccionCashflow(list) ? (
+                      <div className="settings-price-list-cashflow">
+                        <span>
+                          <b>Cashflow de pedidos</b>
+                          <small>
+                            Pedidos con esta lista, sin costos. Enlace privado
+                            para el reseller.
+                          </small>
+                        </span>
+                        <a
+                          className="secondary"
+                          href={`${SITIO_LISTAS}/cashflow/${direccionCashflow(list)}`}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Ver cashflow
+                        </a>
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={busy}
+                          onClick={() => {
+                            const url = `${SITIO_LISTAS}/cashflow/${direccionCashflow(list)}`;
+                            const key = `cashflow-${list.id}`;
+                            void navigator.clipboard.writeText(url).then(
+                              () => {
+                                setError('');
+                                setCopiedId(key);
+                                window.setTimeout(() => {
+                                  setCopiedId((current) =>
+                                    current === key ? '' : current,
+                                  );
+                                }, 2000);
+                              },
+                              () =>
+                                setError(
+                                  'No se pudo copiar el enlace. Abrí “Ver cashflow” y copiá la URL.',
+                                ),
+                            );
+                          }}
+                        >
+                          {copiedId === `cashflow-${list.id}`
+                            ? 'Copiado'
+                            : 'Copiar enlace'}
+                        </button>
+                      </div>
+                    ) : null}
                   </>
                 ) : null}
               </li>

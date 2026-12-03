@@ -1793,6 +1793,34 @@ button.dialog-kicker:hover {
     grid-column: auto;
   }
 }
+.settings-partners li.settings-price-list-row {
+  flex-wrap: wrap;
+}
+.settings-price-list-cashflow {
+  grid-column: 1 / -1;
+  flex: 1 0 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: center;
+  margin-top: 2px;
+  padding-top: 10px;
+  border-top: 1px dashed #e0e7e3;
+}
+.settings-price-list-cashflow b {
+  display: block;
+  font-size: 13px;
+}
+.settings-price-list-cashflow small {
+  display: block;
+  font-size: 12px;
+  color: #758579;
+}
+.settings-price-list-cashflow a.secondary {
+  text-decoration: none;
+  color: inherit;
+  white-space: nowrap;
+}
 .stock-load-checks {
   display: flex;
   flex-direction: column;
@@ -4918,4 +4946,153 @@ button.order-stock-pick strong,
 .order-price-breakdown .discount-line b,
 .cotizacion-totals .discount-line b {
   color: #2f6b4f;
+}
+
+/* Cashflow público de una lista: pedidos con valores de venta. */
+.cashflow-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--lista-accent);
+  font-weight: 600;
+}
+.cashflow-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #2f9e6b;
+  box-shadow: 0 0 0 3px rgba(47, 158, 107, 0.18);
+}
+.cashflow-summary {
+  max-width: 920px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.cashflow-summary div {
+  padding: 14px 16px;
+  border: 1px solid var(--lista-line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.85);
+}
+.cashflow-summary span {
+  display: block;
+  font-size: 12px;
+  color: var(--lista-muted);
+}
+.cashflow-summary strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.cashflow-note {
+  max-width: 920px;
+  margin: 10px auto 26px;
+  font-size: 12px;
+  color: var(--lista-muted);
+}
+.cashflow .cashflow-discount,
+.cashflow-totals .cashflow-discount b {
+  color: #2f6b4f;
+}
+.cashflow-due {
+  color: #ad3333;
+}
+.cashflow-orders {
+  max-width: 920px;
+  margin: 0 auto 28px;
+  display: grid;
+  gap: 12px;
+}
+.cashflow-order {
+  border: 1px solid var(--lista-line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.9);
+  padding: 14px 16px;
+}
+.cashflow-order.is-quote {
+  background: rgba(244, 246, 245, 0.9);
+}
+.cashflow-order > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.cashflow-order > header b {
+  display: block;
+  font-size: 16px;
+}
+.cashflow-order > header small {
+  color: var(--lista-muted);
+  font-size: 12px;
+}
+.cashflow-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.cashflow-chip {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #edf1f0;
+  color: #40524e;
+}
+.cashflow-chip.is-paid {
+  background: #e3f1e8;
+  color: #24603f;
+}
+.cashflow-chip.is-due {
+  background: #fbe9e4;
+  color: #9a3a22;
+}
+.cashflow-items,
+.cashflow-totals {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.cashflow-items li,
+.cashflow-totals li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 0;
+  font-size: 14px;
+}
+.cashflow-items small {
+  display: block;
+  font-size: 12px;
+  color: var(--lista-muted);
+}
+.cashflow-items b,
+.cashflow-totals b {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cashflow-totals {
+  border-top: 1px solid var(--lista-line);
+  padding-top: 8px;
+}
+.cashflow-totals span {
+  color: var(--lista-muted);
+}
+.cashflow-totals .cashflow-total span,
+.cashflow-totals .cashflow-total b {
+  color: var(--lista-ink);
+  font-weight: 700;
+  font-size: 15px;
+}
+@media (max-width: 640px) {
+  .cashflow-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
