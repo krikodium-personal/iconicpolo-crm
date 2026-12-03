@@ -328,3 +328,28 @@ export function orderPriceBreakdown(
 /** «5%» a partir de basis points. */
 export const percentLabel = (bp: number, locale = 'es-AR') =>
   `${(bp / 100).toLocaleString(locale)}%`;
+
+/**
+ * Precio unitario base de un ítem guardado (antes del dto. % del ítem).
+ * Si el ítem estaba en precio especial, unit_price es ese precio: la base
+ * vuelve a ser el precio de lista, con el % de su lista si tiene.
+ */
+export function itemBaseUnitPrice(
+  item: {
+    unit_price: number;
+    selections: {
+      sale_mode?: string;
+      list_unit_price?: number;
+      price_list_id?: string;
+    };
+  },
+  lists: { id: string; discount: number; archived?: number }[],
+): number {
+  const listUnit = item.selections.list_unit_price;
+  if (item.selections.sale_mode !== 'fixed' || listUnit == null || listUnit < 0)
+    return item.unit_price;
+  return discounted(
+    listUnit,
+    listPercentForMode(item.selections.price_list_id, lists),
+  );
+}

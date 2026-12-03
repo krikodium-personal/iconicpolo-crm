@@ -9,6 +9,7 @@ import {
   resolveListBasePrice,
   listPercentForMode,
   discounted,
+  itemBaseUnitPrice,
 } from './money';
 import {
   ORDER_STATUSES,
@@ -1870,8 +1871,19 @@ export async function saveOrder(
             input,
             old.selections.supplier_id,
           );
+      await ensurePriceLists();
+      const oldPriceLists = (
+        await stmt('SELECT id, discount, archived FROM price_lists').all<PriceList>()
+      ).results;
+      const oldListPercent = listPercentForMode(
+        old.selections.price_list_id,
+        oldPriceLists,
+      );
+      // Si venía con precio especial, unit_price es ese precio: volver a lista.
+      const oldBaseUnit = itemBaseUnitPrice(old, oldPriceLists);
       snapshot = {
         ...old,
+        unit_price: oldBaseUnit,
         selections: {
           ...old.selections,
           supplier_id,
@@ -1894,21 +1906,12 @@ export async function saveOrder(
           if (configured) {
             const config = parseConfig(configured, input.config);
             const extras = extraTotals(configured, config, p.pricing);
-            await ensurePriceLists();
-            const oldListPercent = listPercentForMode(
-              old.selections.price_list_id,
-              (
-                await stmt(
-                  'SELECT id, discount, archived FROM price_lists',
-                ).all<PriceList>()
-              ).results,
-            );
             const prices = adjustedConfiguredPrices(
               configured,
               old.selections.config,
               config,
               p.pricing,
-              old.unit_price,
+              oldBaseUnit,
               old.unit_cost,
               oldListPercent,
             );

@@ -47,6 +47,7 @@ import {
   listPercentForMode,
   orderPriceBreakdown,
   percentLabel,
+  itemBaseUnitPrice,
 } from '@/lib/money';
 import {
   SHARE_TOTAL,
@@ -3195,7 +3196,7 @@ export function OrderForm({
           i.snapshot.selections.config,
           config,
           p.pricing,
-          i.snapshot.unit_price,
+          itemBaseUnitPrice(i.snapshot, data.price_lists || []),
           i.snapshot.unit_cost,
           listPercentForMode(
             i.snapshot.selections.price_list_id,
@@ -3268,7 +3269,9 @@ export function OrderForm({
         : undefined,
     );
     const price =
-      i.snapshot?.unit_price ??
+      (i.snapshot
+        ? itemBaseUnitPrice(i.snapshot, data.price_lists || [])
+        : undefined) ??
       base +
         discounted(
           selected.reduce((s, o) => s + o.price, 0),

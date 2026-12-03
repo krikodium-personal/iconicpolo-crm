@@ -191,3 +191,27 @@ test('desglose del pedido: subtotal de lista, descuento de lista y otros', async
   const total = items.reduce((sum, item) => sum + item.total, 0);
   assert.equal(out.subtotal - out.lists[0].amount - out.other, total);
 });
+
+test('al salir del precio especial el ítem vuelve al precio de lista', async () => {
+  const { itemBaseUnitPrice } = await import('../lib/money');
+  const lists = [{ id: 'good', discount: 500 }];
+  const fixedZero = {
+    unit_price: 0,
+    selections: { sale_mode: 'fixed', list_unit_price: 46500 },
+  };
+  assert.equal(itemBaseUnitPrice(fixedZero, lists), 46500);
+  assert.equal(
+    itemBaseUnitPrice(
+      { ...fixedZero, selections: { ...fixedZero.selections, price_list_id: 'good' } },
+      lists,
+    ),
+    44175,
+  );
+  assert.equal(
+    itemBaseUnitPrice(
+      { unit_price: 24700, selections: { sale_mode: 'percent', list_unit_price: 26000 } },
+      lists,
+    ),
+    24700,
+  );
+});
