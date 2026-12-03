@@ -1,3 +1,4 @@
+import { discounted } from './money';
 import {
   CASCO_ESTAMPADOS,
   CASCO_MATERIAL_PRICE_KEY,
@@ -3084,6 +3085,8 @@ export function adjustedConfiguredPrices(
   pricing: ConfiguredPricing,
   unitPrice: number,
   unitCost: number,
+  /** % de lista (bp) que también descuenta los extras. */
+  extrasDiscount = 0,
 ) {
   const nextExtras = extraTotals(kind, next, pricing);
   let previousExtras = { price: 0, cost: 0, pending: false };
@@ -3093,7 +3096,12 @@ export function adjustedConfiguredPrices(
     return { unit_price: unitPrice, unit_cost: unitCost };
   }
   return {
-    unit_price: Math.max(0, unitPrice + nextExtras.price - previousExtras.price),
+    unit_price: Math.max(
+      0,
+      unitPrice +
+        discounted(nextExtras.price, extrasDiscount) -
+        discounted(previousExtras.price, extrasDiscount),
+    ),
     unit_cost: Math.max(0, unitCost + nextExtras.cost - previousExtras.cost),
   };
 }

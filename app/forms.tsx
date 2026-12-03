@@ -43,6 +43,10 @@ import {
   priceFromList,
   resolveListBasePrice,
   previewFx,
+  discounted,
+  listPercentForMode,
+  orderPriceBreakdown,
+  percentLabel,
 } from '@/lib/money';
 import {
   SHARE_TOTAL,
@@ -133,6 +137,7 @@ import { buildFicha, buildFichaProductDetail } from '@/lib/ficha';
 import { productNameEn } from '@/lib/product-i18n';
 import type { OrderPrefill } from '@/lib/solicitud';
 import { FichaView, CotizacionFichaView, buildCotizacionData } from './ficha';
+import { orderPricing } from '@/lib/order-pricing';
 import { whatsapp, whatsappGroup } from '@/lib/whatsapp';
 export type Save = (body: Record<string, unknown>) => Promise<void>;
 export { whatsapp, whatsappGroup };
@@ -1740,6 +1745,7 @@ export function OrderDetail({
   const closed = orderIsLocked(record.status);
   const units = record.items.reduce((total, item) => total + item.quantity, 0);
   const due = Math.max(0, record.total - record.paid);
+  const pricing = orderPricing(record, data.products, data.price_lists || []);
   const payers = Array.from(
     new Set(
       (data.payments || [])
@@ -1801,6 +1807,7 @@ export function OrderDetail({
         quote={buildCotizacionData({
           order: record,
           customerName: customer?.name || '',
+          pricing,
           lines: record.items.map((item) => {
             const product = data.products.find(
               (p) => p.id === item.product_id,
@@ -1810,8 +1817,9 @@ export function OrderDetail({
               id: item.id,
               title: itemDescription(item, product, 'es'),
               quantity: item.quantity,
-              unitPrice: item.unit_price,
-              total: item.total,
+              unitPrice: pricing.listUnits[record.items.indexOf(item)],
+              total:
+                pricing.listUnits[record.items.indexOf(item)] * item.quantity,
               discount: item.discount,
               saleMode: item.selections.sale_mode,
               photo,
@@ -1834,8 +1842,9 @@ export function OrderDetail({
               id: item.id,
               title: itemDescription(item, product, lang),
               quantity: item.quantity,
-              unitPrice: item.unit_price,
-              total: item.total,
+              unitPrice: pricing.listUnits[record.items.indexOf(item)],
+              total:
+                pricing.listUnits[record.items.indexOf(item)] * item.quantity,
               discount: item.discount,
               saleMode: item.selections.sale_mode,
               photo,
@@ -2119,19 +2128,17 @@ export function OrderDetail({
                 ) : (
                 <div className="stock-item-side order-detail-money">
                   <strong>
-                    {item.discount > 0 &&
-                    item.unit_price * item.quantity > item.total ? (
-                      <s className="price-was">
-                        {formatMoney(
-                          item.unit_price * item.quantity,
-                          data.currency,
-                        )}
-                      </s>
-                    ) : null}
-                    {formatMoney(item.total, data.currency)}
+                    {formatMoney(
+                      pricing.listUnits[record.items.indexOf(item)] *
+                        item.quantity,
+                      data.currency,
+                    )}
                   </strong>
                   <small>
-                    {formatMoney(item.unit_price, data.currency)}
+                    {formatMoney(
+                      pricing.listUnits[record.items.indexOf(item)],
+                      data.currency,
+                    )}
                     {lineQuantity(item.quantity, product?.unit)}
                   </small>
                 </div>
@@ -2154,6 +2161,37 @@ export function OrderDetail({
               />
             </div>
           ) : (
+            <>
+            {pricing.lists.length || pricing.other ? (
+              <ul className="order-price-breakdown">
+                <li>
+                  <span>Subtotal a precio de lista</span>
+                  <b>{formatMoney(pricing.subtotal, data.currency)}</b>
+                </li>
+                {pricing.lists.map((list) => (
+                  <li key={list.id} className="discount-line">
+                    <span>
+                      Descuento lista {list.name}
+                      {list.discount ? ` · ${percentLabel(list.discount)}` : ''}
+                    </span>
+                    <b>−{formatMoney(list.amount, data.currency)}</b>
+                  </li>
+                ))}
+                {pricing.other ? (
+                  <li className="discount-line">
+                    <span>
+                      {pricing.other > 0
+                        ? 'Otros descuentos por ítem'
+                        : 'Ajustes por ítem'}
+                    </span>
+                    <b>
+                      {pricing.other > 0 ? '−' : '+'}
+                      {formatMoney(Math.abs(pricing.other), data.currency)}
+                    </b>
+                  </li>
+                ) : null}
+              </ul>
+            ) : null}
             <div className="order-detail-totals-row three">
               <Fact
                 label="Total"
@@ -2168,6 +2206,7 @@ export function OrderDetail({
                 value={formatMoney(record.total - record.cost, data.currency)}
               />
             </div>
+            </>
           )}
         </div>
       </section>
@@ -3158,6 +3197,10 @@ export function OrderForm({
           p.pricing,
           i.snapshot.unit_price,
           i.snapshot.unit_cost,
+          listPercentForMode(
+            i.snapshot.selections.price_list_id,
+            data.price_lists || [],
+          ),
         );
         const price = adjusted.unit_price;
         const cost = adjusted.unit_cost;
@@ -3178,7 +3221,12 @@ export function OrderForm({
           ? parseDecimal(i.manual_price)
           : undefined,
       );
-      const price = base + extras.price;
+      const price =
+        base +
+        discounted(
+          extras.price,
+          listPercentForMode(i.price_mode, orderPriceLists),
+        );
       const cost = p.cost + extras.cost;
       return withSale(price, cost, {
         sku: p.sku,
@@ -3221,7 +3269,11 @@ export function OrderForm({
     );
     const price =
       i.snapshot?.unit_price ??
-      base + selected.reduce((s, o) => s + o.price, 0);
+      base +
+        discounted(
+          selected.reduce((s, o) => s + o.price, 0),
+          listPercentForMode(i.price_mode, orderPriceLists),
+        );
     const cost =
       i.snapshot?.unit_cost ??
       product.cost + selected.reduce((s, o) => s + o.cost, 0);

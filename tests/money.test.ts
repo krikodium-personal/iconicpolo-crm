@@ -152,3 +152,42 @@ test('resolves base price from configured price lists', () => {
   assert.equal(resolveListBasePrice(product, 'manual', lists, 8_000), 8_000);
   assert.throws(() => resolveListBasePrice(product, 'missing', lists));
 });
+
+test('la lista de precios descuenta también extras y opciones', async () => {
+  const { listPercentForMode } = await import('../lib/money');
+  const lists = [
+    { id: 'good', discount: 500 },
+    { id: 'list-friends-family', discount: 1000 },
+  ];
+  assert.equal(listPercentForMode('good', lists), 500);
+  assert.equal(listPercentForMode('ff', lists), 1000);
+  assert.equal(listPercentForMode('list', lists), 0);
+  assert.equal(listPercentForMode('manual', lists), 0);
+  // Casco 220 + extras 40 con 5%: 209 + 38 = 247 (= 260 − 5%).
+  assert.equal(discounted(22000, 500) + discounted(4000, 500), 24700);
+});
+
+test('desglose del pedido: subtotal de lista, descuento de lista y otros', async () => {
+  const { orderPriceBreakdown } = await import('../lib/money');
+  const items = [
+    // Lista Good Polo: 260 → 247.
+    { unit_price: 24700, quantity: 1, total: 24700, selections: { price_list_id: 'good', sale_mode: 'percent' } },
+    // Lista + 10% dto. por ítem: 165 → 156,75 → 141,08.
+    { unit_price: 15675, quantity: 1, total: 14108, selections: { price_list_id: 'good', sale_mode: 'percent' } },
+    // Precio especial sin lista: 100 → 80.
+    { unit_price: 8000, quantity: 2, total: 16000, selections: { sale_mode: 'fixed' } },
+  ];
+  const listUnits = [26000, 16500, 10000];
+  const out = orderPriceBreakdown(
+    { items },
+    [{ id: 'good', name: 'Good Polo', discount: 500 }],
+    (index) => listUnits[index],
+  );
+  assert.equal(out.subtotal, 26000 + 16500 + 20000);
+  assert.deepEqual(out.lists, [
+    { id: 'good', name: 'Good Polo', discount: 500, amount: 1300 + 825 },
+  ]);
+  assert.equal(out.other, 15675 - 14108 + 4000);
+  const total = items.reduce((sum, item) => sum + item.total, 0);
+  assert.equal(out.subtotal - out.lists[0].amount - out.other, total);
+});

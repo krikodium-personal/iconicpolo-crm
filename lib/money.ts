@@ -251,3 +251,80 @@ export function resolveListBasePrice(
   if (!list) throw new Error('Lista de precios no disponible.');
   return priceFromList(product.price, list, product.list_prices);
 }
+
+/**
+ * % (bp) de la lista que corresponde a un modo de precio. Se aplica también a
+ * extras y opciones, así la lista descuenta sobre el precio completo.
+ */
+export function listPercentForMode(
+  mode: string | undefined,
+  lists: { id: string; discount: number; archived?: number }[],
+): number {
+  if (!mode || mode === 'list' || mode === 'manual' || mode === 'promo')
+    return 0;
+  const id = mode === 'ff' ? 'list-friends-family' : mode;
+  return lists.find((entry) => entry.id === id)?.discount || 0;
+}
+
+export type OrderListDiscount = {
+  id: string;
+  name: string;
+  /** bp de la lista (500 = 5%). */
+  discount: number;
+  /** Monto descontado por la lista. */
+  amount: number;
+};
+
+/**
+ * Desglose del pedido a precio de lista: subtotal de lista, lo que descuenta
+ * cada lista de precios y el resto de ajustes por ítem (dto. % o precio especial).
+ * subtotal − Σ listas − otros = total.
+ */
+export function orderPriceBreakdown(
+  order: {
+    price_list_id?: string;
+    items: {
+      unit_price: number;
+      quantity: number;
+      total: number;
+      selections: { price_list_id?: string; sale_mode?: string };
+    }[];
+  },
+  lists: { id: string; name: string; discount: number }[],
+  listUnit: (index: number) => number,
+) {
+  let subtotal = 0;
+  let other = 0;
+  const byList = new Map<string, OrderListDiscount>();
+  order.items.forEach((item, index) => {
+    const listLine = listUnit(index) * item.quantity;
+    subtotal += listLine;
+    if (item.selections.sale_mode === 'fixed') {
+      other += listLine - item.total;
+      return;
+    }
+    const afterList = item.unit_price * item.quantity;
+    const listId = item.selections.price_list_id || '';
+    const list = listId ? lists.find((entry) => entry.id === listId) : null;
+    if (list) {
+      const current = byList.get(list.id) || {
+        id: list.id,
+        name: list.name,
+        discount: list.discount,
+        amount: 0,
+      };
+      current.amount += listLine - afterList;
+      byList.set(list.id, current);
+    } else other += listLine - afterList;
+    other += afterList - item.total;
+  });
+  return {
+    subtotal,
+    lists: [...byList.values()].filter((entry) => entry.amount !== 0),
+    other,
+  };
+}
+
+/** «5%» a partir de basis points. */
+export const percentLabel = (bp: number, locale = 'es-AR') =>
+  `${(bp / 100).toLocaleString(locale)}%`;

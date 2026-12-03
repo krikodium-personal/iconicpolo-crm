@@ -10,7 +10,13 @@ import {
   type FichaArtwork,
   type FichaProductDetail,
 } from '@/lib/ficha';
-import { formatMoney, decimal, parseDecimal } from '@/lib/money';
+import {
+  formatMoney,
+  decimal,
+  parseDecimal,
+  percentLabel,
+  type OrderListDiscount,
+} from '@/lib/money';
 import { quantityLabel, type Order } from '@/lib/types';
 import { ProductPhoto, Check, Pick, Field } from './ui';
 
@@ -728,6 +734,12 @@ export type CotizacionData = {
   currency: string;
   units: number;
   total: number;
+  /** Suma de las líneas a precio de lista. */
+  subtotal: number;
+  /** Descuento de cada lista de precios aplicada. */
+  listDiscounts: OrderListDiscount[];
+  /** Otros dtos. por ítem (positivo = descuento). */
+  otherDiscount: number;
   notes: string;
   lines: CotizacionLine[];
 };
@@ -760,6 +772,10 @@ const QUOTE_COPY = {
     initials: 'Iniciales',
     placePrefix: 'Ubicación',
     discount: (value: string) => `${value}% dto.`,
+    listDiscount: (name: string, pct: string) =>
+      `Descuento ${name}${pct ? ` · ${pct}` : ''}`,
+    otherDiscount: 'Otros descuentos',
+    adjustments: 'Ajustes',
     specialPrice: 'precio especial',
     footer:
       'No se consideran impuestos de importación y tasas aduaneras.',
@@ -795,6 +811,10 @@ const QUOTE_COPY = {
     initials: 'Initials',
     placePrefix: 'Placement',
     discount: (value: string) => `${value}% off`,
+    listDiscount: (name: string, pct: string) =>
+      `${name} discount${pct ? ` · ${pct}` : ''}`,
+    otherDiscount: 'Other discounts',
+    adjustments: 'Adjustments',
     specialPrice: 'special price',
     footer: 'Import taxes and customs fees are not included.',
     back: '← Back to order',
@@ -833,12 +853,21 @@ export function buildCotizacionData({
   order,
   customerName,
   lines,
+  pricing,
 }: {
   order: Order;
   customerName: string;
   lines: CotizacionLine[];
+  pricing?: {
+    subtotal: number;
+    lists: OrderListDiscount[];
+    other: number;
+  };
 }): CotizacionData {
   return {
+    subtotal: pricing?.subtotal ?? order.total,
+    listDiscounts: pricing?.lists ?? [],
+    otherDiscount: pricing?.other ?? 0,
     number: order.number,
     date: order.date,
     customerName,
@@ -878,6 +907,7 @@ function CotizacionSheet({
   const dateLabel = quoteDateLabel(quote.date, options.lang);
   const grand = quoteGrandTotal(quote, options);
   const shipping = options.shipping;
+  const discounts = quote.listDiscounts.length > 0 || quote.otherDiscount !== 0;
   return (
     <article className="ficha-sheet">
       <header className="ficha-head">
@@ -962,12 +992,41 @@ function CotizacionSheet({
       <section className="ficha-block">
         <h2>{copy.totals}</h2>
         <ul className="ficha-specs cotizacion-totals">
+          {shipping || discounts ? (
+            <li>
+              <span>{copy.subtotal}</span>
+              <b>{money(quote.subtotal)}</b>
+            </li>
+          ) : null}
+          {quote.listDiscounts.map((list) => (
+            <li key={list.id} className="discount-line">
+              <span>
+                {copy.listDiscount(
+                  list.name,
+                  list.discount
+                    ? percentLabel(
+                        list.discount,
+                        options.lang === 'en' ? 'en-US' : 'es-AR',
+                      )
+                    : '',
+                )}
+              </span>
+              <b>−{money(list.amount)}</b>
+            </li>
+          ))}
+          {quote.otherDiscount ? (
+            <li className="discount-line">
+              <span>
+                {quote.otherDiscount > 0 ? copy.otherDiscount : copy.adjustments}
+              </span>
+              <b>
+                {quote.otherDiscount > 0 ? '−' : '+'}
+                {money(Math.abs(quote.otherDiscount))}
+              </b>
+            </li>
+          ) : null}
           {shipping ? (
             <>
-              <li>
-                <span>{copy.subtotal}</span>
-                <b>{money(quote.total)}</b>
-              </li>
               <li>
                 <span>
                   {copy.shipping} · {shipping.carrier}
@@ -1321,8 +1380,31 @@ async function renderCotizacionCanvas(
 
   heading(copy.totals);
   const totalRows: [string, string][] = [];
+  if (
+    shipping ||
+    quote.listDiscounts.length > 0 ||
+    quote.otherDiscount !== 0
+  )
+    totalRows.push([copy.subtotal, money(quote.subtotal)]);
+  for (const list of quote.listDiscounts)
+    totalRows.push([
+      copy.listDiscount(
+        list.name,
+        list.discount
+          ? percentLabel(
+              list.discount,
+              options.lang === 'en' ? 'en-US' : 'es-AR',
+            )
+          : '',
+      ),
+      `−${money(list.amount)}`,
+    ]);
+  if (quote.otherDiscount)
+    totalRows.push([
+      quote.otherDiscount > 0 ? copy.otherDiscount : copy.adjustments,
+      `${quote.otherDiscount > 0 ? '−' : '+'}${money(Math.abs(quote.otherDiscount))}`,
+    ]);
   if (shipping) {
-    totalRows.push([copy.subtotal, money(quote.total)]);
     totalRows.push([
       `${copy.shipping} · ${shipping.carrier}`,
       money(shipping.amount),

@@ -4881,3 +4881,41 @@ button.order-stock-pick strong,
     grid-template-columns: 1fr;
   }
 }
+
+/* Lista de precios del pedido: pill bajo el nombre y desglose de totales. */
+.price-list-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 8px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #e8f1ec;
+  color: #24503f;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.order-price-breakdown {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0 0 14px;
+  list-style: none;
+  border-bottom: 1px solid #dde5e3;
+}
+.order-price-breakdown li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 14px;
+  color: #4d5f55;
+}
+.order-price-breakdown b {
+  font-weight: 600;
+  color: #17292b;
+  font-variant-numeric: tabular-nums;
+}
+.order-price-breakdown .discount-line b,
+.cotizacion-totals .discount-line b {
+  color: #2f6b4f;
+}

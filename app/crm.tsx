@@ -154,7 +154,13 @@ import {
   type Movement,
   type Partner,
   type AccountView,
+  type PriceList,
 } from '@/lib/types';
+import {
+  itemListUnitPrice,
+  orderPriceList,
+  priceListLabel,
+} from '@/lib/order-pricing';
 import { taskIsOpen, tasksNeedAttention } from '@/lib/tasks';
 
 const nav: { id: string; title: string; short: string; icon: LucideIcon }[] = [
@@ -522,38 +528,13 @@ function ContactCard({
     </article>
   );
 }
-function itemListUnitPrice(
-  item: Order['items'][number],
-  product: Product | undefined,
+function discountLabel(
+  order: Order,
+  products: Product[] = [],
+  lists: PriceList[] = [],
 ) {
-  if (
-    item.selections.list_unit_price != null &&
-    item.selections.list_unit_price >= 0
-  )
-    return item.selections.list_unit_price;
-  if (product) {
-    const kind = configuredKindOf(product);
-    if (kind && item.selections.config) {
-      try {
-        const extras = extraTotals(
-          kind,
-          parseConfig(kind, item.selections.config),
-          product.pricing,
-        );
-        return product.price + extras.price;
-      } catch {
-        return product.price;
-      }
-    }
-    const optionExtra = (item.selections.options || []).reduce(
-      (sum, option) => sum + option.price,
-      0,
-    );
-    return product.price + optionExtra;
-  }
-  return item.unit_price;
-}
-function discountLabel(order: Order, products: Product[] = []) {
+  const list = orderPriceList(order, lists);
+  if (list) return `${priceListLabel(list)} dto.`;
   const pct = orderDiscountPercent({
     total: order.total,
     items: order.items.map((item) => ({
@@ -601,6 +582,7 @@ function OrderCard({
   customerName,
   money,
   products = [],
+  priceLists = [],
   compact = false,
   archiveButton,
   deleteButton,
@@ -614,6 +596,7 @@ function OrderCard({
   customerName: string;
   money: (n: number, tentativo?: boolean) => React.ReactNode;
   products?: Product[];
+  priceLists?: PriceList[];
   compact?: boolean;
   archiveButton: ReactNode;
   deleteButton?: ReactNode;
@@ -629,7 +612,7 @@ function OrderCard({
   partners: Partner[];
 }) {
   const units = orderUnits(order);
-  const discount = discountLabel(order, products);
+  const discount = discountLabel(order, products, priceLists);
   const sponsor = orderIsSponsor(order);
   return (
     <article
@@ -1422,7 +1405,11 @@ export default function CRM({
                     {(() => {
                       if (orderIsSponsor(o))
                         return <span className="sponsor-badge">Sponsoreo</span>;
-                      const discount = discountLabel(o, data?.products || []);
+                      const discount = discountLabel(
+                        o,
+                        data?.products || [],
+                        data?.price_lists || [],
+                      );
                       return discount ? (
                         <span className="discount-badge">{discount}</span>
                       ) : null;
@@ -1505,6 +1492,7 @@ export default function CRM({
               customerName={customer(o.customer_id)}
               money={money}
               products={data?.products || []}
+              priceLists={data?.price_lists || []}
               compact={compact}
               archiveButton={
                 o.deleted
@@ -1785,6 +1773,7 @@ export default function CRM({
                         customerName={customer(o.customer_id)}
                         money={money}
                         products={data.products}
+                        priceLists={data.price_lists || []}
                         compact
                         archiveButton={null}
                         onOpen={() => P({ type: 'order', record: o })}
@@ -2525,6 +2514,18 @@ export default function CRM({
                       {panel.quote ? 'Ficha cotización' : 'Pedido para:'}
                     </p>
                     <DialogTitle>{panelTitle}</DialogTitle>
+                    {(() => {
+                      const list = orderPriceList(
+                        data?.orders.find((o) => o.id === panel.record?.id) ??
+                          panel.record,
+                        data?.price_lists || [],
+                      );
+                      return list ? (
+                        <span className="price-list-pill">
+                          {priceListLabel(list)}
+                        </span>
+                      ) : null;
+                    })()}
                     <DialogDescription className="sr-only">
                       {panel.quote
                         ? `Ficha cotización de ${panelTitle}.`

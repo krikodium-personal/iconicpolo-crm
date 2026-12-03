@@ -7,6 +7,8 @@ import {
   fxAmounts,
   parseListPrices,
   resolveListBasePrice,
+  listPercentForMode,
+  discounted,
 } from './money';
 import {
   ORDER_STATUSES,
@@ -1892,6 +1894,15 @@ export async function saveOrder(
           if (configured) {
             const config = parseConfig(configured, input.config);
             const extras = extraTotals(configured, config, p.pricing);
+            await ensurePriceLists();
+            const oldListPercent = listPercentForMode(
+              old.selections.price_list_id,
+              (
+                await stmt(
+                  'SELECT id, discount, archived FROM price_lists',
+                ).all<PriceList>()
+              ).results,
+            );
             const prices = adjustedConfiguredPrices(
               configured,
               old.selections.config,
@@ -1899,6 +1910,7 @@ export async function saveOrder(
               p.pricing,
               old.unit_price,
               old.unit_cost,
+              oldListPercent,
             );
             snapshot = {
               product_id: old.product_id,
@@ -1914,6 +1926,9 @@ export async function saveOrder(
                 stock_qty: old.selections.stock_qty,
                 location: old.selections.location,
                 sale_mode: old.selections.sale_mode,
+                ...(old.selections.price_list_id
+                  ? { price_list_id: old.selections.price_list_id }
+                  : {}),
               },
               unit_price: integer(prices.unit_price),
               unit_cost: integer(prices.unit_cost),
@@ -1987,6 +2002,7 @@ export async function saveOrder(
           ? integer(input.manual_price, 'Precio manual')
           : undefined,
       );
+      const listPercent = listPercentForMode(mode, priceLists);
       const configured = configuredKindOf(p);
       if (configured) {
         const config = parseConfig(configured, input.config);
@@ -2014,7 +2030,7 @@ export async function saveOrder(
             list_unit_price: integer(p.price + extras.price),
             ...(priceListId ? { price_list_id: priceListId } : {}),
           },
-          unit_price: integer(base + extras.price),
+          unit_price: integer(base + discounted(extras.price, listPercent)),
           unit_cost: integer(p.cost + extras.cost),
         };
       } else {
@@ -2073,7 +2089,7 @@ export async function saveOrder(
             list_unit_price: integer(p.price + optionPrice),
             ...(priceListId ? { price_list_id: priceListId } : {}),
           },
-          unit_price: integer(base + optionPrice),
+          unit_price: integer(base + discounted(optionPrice, listPercent)),
           unit_cost: integer(p.cost + options.reduce((s, o) => s + o.cost, 0)),
         };
       }
