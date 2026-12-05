@@ -675,33 +675,50 @@ export function jpegToPdf(
   width: number,
   height: number,
 ): Uint8Array {
-  if (!jpeg.length || width < 1 || height < 1) {
+  return jpegPagesToPdf([{ jpeg, width, height }]);
+}
+
+/** Un PDF con una página por imagen, todas de 595 pt de ancho. */
+export function jpegPagesToPdf(
+  pages: { jpeg: Uint8Array; width: number; height: number }[],
+): Uint8Array {
+  if (
+    !pages.length ||
+    pages.some((page) => !page.jpeg.length || page.width < 1 || page.height < 1)
+  ) {
     throw new Error('No se pudo armar el PDF.');
   }
   const pageW = 595;
-  const pageH = Math.max(1, Math.round((height * pageW) / width));
   const header = encoder.encode('%PDF-1.4\n');
-  const content = `q ${pageW} 0 0 ${pageH} 0 0 cm /Im0 Do Q\n`;
-  const contentBytes = encoder.encode(content);
-  const objects = [
+  // 1 catálogo, 2 páginas; después, por página: hoja, contenido e imagen.
+  const kids = pages.map((_, i) => `${3 + i * 3} 0 R`).join(' ');
+  const objects: Uint8Array[] = [
     encoder.encode('1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n'),
     encoder.encode(
-      '2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n',
+      `2 0 obj << /Type /Pages /Kids [${kids}] /Count ${pages.length} >> endobj\n`,
     ),
-    encoder.encode(
-      `3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Contents 4 0 R /Resources << /XObject << /Im0 5 0 R >> >> >> endobj\n`,
-    ),
-    encoder.encode(
-      `4 0 obj << /Length ${contentBytes.length} >> stream\n${content}endstream endobj\n`,
-    ),
-    concat([
-      encoder.encode(
-        `5 0 obj << /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >> stream\n`,
-      ),
-      jpeg,
-      encoder.encode('\nendstream endobj\n'),
-    ]),
   ];
+  pages.forEach(({ jpeg, width, height }, i) => {
+    const n = 3 + i * 3;
+    const pageH = Math.max(1, Math.round((height * pageW) / width));
+    const content = `q ${pageW} 0 0 ${pageH} 0 0 cm /Im0 Do Q\n`;
+    const contentBytes = encoder.encode(content);
+    objects.push(
+      encoder.encode(
+        `${n} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Contents ${n + 1} 0 R /Resources << /XObject << /Im0 ${n + 2} 0 R >> >> >> endobj\n`,
+      ),
+      encoder.encode(
+        `${n + 1} 0 obj << /Length ${contentBytes.length} >> stream\n${content}endstream endobj\n`,
+      ),
+      concat([
+        encoder.encode(
+          `${n + 2} 0 obj << /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >> stream\n`,
+        ),
+        jpeg,
+        encoder.encode('\nendstream endobj\n'),
+      ]),
+    );
+  });
   const chunks: Uint8Array[] = [header];
   const offsets = [0];
   let pos = header.length;

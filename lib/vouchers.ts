@@ -23,6 +23,8 @@ export type Voucher = {
   /** 1 = se suma al descuento de una lista de precios. */
   stackable: number;
   note: string;
+  /** Evento al que pertenece (grupo generado en lote). Vacío = suelto. */
+  event: string;
   archived: number;
   created_at: string;
   created_by?: string;
@@ -125,4 +127,32 @@ export function orderVoucherAmount(order: {
 function formatVoucherDate(value: string) {
   const [year, month, day] = value.split('-');
   return year && month && day ? `${day}-${month}-${year}` : value;
+}
+
+/** Prefijo sugerido a partir de un código: COPARANQUELES04 → COPARANQUELES. */
+export function voucherCodePrefix(code: string) {
+  return normalizeVoucherCode(code).replace(/\d+$/, '');
+}
+
+/**
+ * Códigos para un lote: el prefijo + un número correlativo que sigue al más
+ * alto que ya existe con ese prefijo (COPA01, COPA02… → COPA03). Al menos dos
+ * dígitos, y los que ya use el prefijo.
+ */
+export function batchVoucherCodes(prefix: string, count: number, existing: string[]) {
+  const base = normalizeVoucherCode(prefix);
+  const pattern = new RegExp(`^${base.replace(/[-]/g, '\\-')}(\\d+)$`);
+  let last = 0;
+  let width = 2;
+  for (const code of existing) {
+    const match = pattern.exec(normalizeVoucherCode(code));
+    if (!match) continue;
+    last = Math.max(last, Number(match[1]));
+    width = Math.max(width, match[1].length);
+  }
+  width = Math.max(width, String(last + count).length);
+  return Array.from(
+    { length: Math.max(0, count) },
+    (_, i) => base + String(last + 1 + i).padStart(width, '0'),
+  );
 }

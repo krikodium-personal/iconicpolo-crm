@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  batchVoucherCodes,
   normalizeVoucherCode,
+  voucherCodePrefix,
   orderVoucherAmount,
   validVoucherCode,
   voucherBlockReason,
@@ -109,4 +111,20 @@ test('el desglose separa el voucher de los otros descuentos', () => {
   assert.equal(breakdown.other, 5_000);
   assert.equal(breakdown.voucher, 9_000);
   assert.equal(breakdown.subtotal - breakdown.other - breakdown.voucher, 36_000);
+});
+
+test('batchVoucherCodes sigue la numeración del prefijo', () => {
+  assert.deepEqual(batchVoucherCodes('copa', 3, []), ['COPA01', 'COPA02', 'COPA03']);
+  assert.deepEqual(
+    batchVoucherCodes('COPARANQUELES', 2, ['COPARANQUELES01', 'COPARANQUELES04', 'OTRO09', 'COPARANQUELESX1']),
+    ['COPARANQUELES05', 'COPARANQUELES06'],
+  );
+  assert.deepEqual(batchVoucherCodes('A1', 1, ['A1001']), ['A1002']);
+  assert.equal(batchVoucherCodes('EV', 120, []).at(-1), 'EV120');
+  assert.equal(batchVoucherCodes('EV', 120, [])[0], 'EV001');
+});
+
+test('voucherCodePrefix quita el número final', () => {
+  assert.equal(voucherCodePrefix('COPARANQUELES04'), 'COPARANQUELES');
+  assert.equal(voucherCodePrefix('iconic20'), 'ICONIC');
 });

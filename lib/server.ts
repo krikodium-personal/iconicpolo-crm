@@ -48,6 +48,7 @@ import {
 } from './account';
 import { TASK_KINDS } from './tasks';
 import {
+  batchVoucherCodes,
   normalizeVoucherCode,
   validVoucherCode,
   voucherBlockReason,
@@ -705,6 +706,14 @@ export async function ensureVouchers() {
       'CREATE UNIQUE INDEX IF NOT EXISTS vouchers_code ON vouchers(code)',
     ),
   ]);
+  const voucherColumns = await columnNames('vouchers');
+  const eventColumn = await addColumn(
+    'vouchers',
+    voucherColumns,
+    'event',
+    "event text NOT NULL DEFAULT ''",
+  );
+  if (eventColumn) await eventColumn.run();
   const names = await columnNames('orders');
   const alters = [
     await addColumn('orders', names, 'voucher_id', "voucher_id text NOT NULL DEFAULT ''"),
@@ -724,6 +733,7 @@ function voucherRow(row: unknown): Voucher {
     max_uses: Number(v.max_uses) || 0,
     stackable: Number(v.stackable) ? 1 : 0,
     note: typeof v.note === 'string' ? v.note : '',
+    event: typeof v.event === 'string' ? v.event : '',
     archived: Number(v.archived) ? 1 : 0,
     created_at: typeof v.created_at === 'string' ? v.created_at : '',
     created_by: typeof v.created_by === 'string' ? v.created_by : '',
@@ -2162,6 +2172,76 @@ async function saveVoucher(b: Record<string, unknown>, actor: { id: string }) {
     actor.id,
   ).run();
   return { id };
+}
+
+/** Alta en lote: N vouchers iguales de un evento, con código correlativo. */
+async function saveVoucherBatch(b: Record<string, unknown>, actor: { id: string }) {
+  await ensureVouchers();
+  const event = str(b.event, 'Evento', true, 80).trim();
+  if (!event) throw new Error('Poné el nombre del evento.');
+  const prefix = normalizeVoucherCode(b.prefix);
+  if (!/^[A-Z0-9][A-Z0-9_-]{1,27}$/.test(prefix))
+    throw new Error(
+      'El prefijo va en letras y números, sin espacios, de 2 a 28 caracteres (ej. COPARANQUELES).',
+    );
+  const count = integer(b.count, 'Cantidad', 200);
+  if (count < 1) throw new Error('La cantidad tiene que ser al menos 1.');
+  const discount = integer(b.discount, 'Descuento', 10000);
+  if (discount <= 0) throw new Error('El descuento tiene que ser mayor a 0%.');
+  const expiresOn = date(b.expires_on, true);
+  const maxUses = integer(b.max_uses ?? 0, 'Usos máximos', 100000);
+  const stackable = integer(b.stackable ?? 0, 'Acumulable', 1);
+  const note = str(b.note || '', 'Nota', false, 500);
+  const existing = await db()
+    .prepare('SELECT code FROM vouchers WHERE substr(code,1,?)=?')
+    .bind(prefix.length, prefix)
+    .all<{ code: string }>();
+  const codes = batchVoucherCodes(
+    prefix,
+    count,
+    existing.results.map((row) => row.code),
+  );
+  const invalid = codes.find((code) => !validVoucherCode(code));
+  if (invalid) throw new Error(`El código ${invalid} es demasiado largo.`);
+  const now = new Date().toISOString();
+  await db().batch(
+    codes.map((code) =>
+      stmt(
+        'INSERT INTO vouchers(id,code,discount,expires_on,max_uses,stackable,note,event,archived,created_at,created_by,version) VALUES(?,?,?,?,?,?,?,?,0,?,?,1)',
+        crypto.randomUUID(),
+        code,
+        discount,
+        expiresOn,
+        maxUses,
+        stackable,
+        note,
+        event,
+        now,
+        actor.id,
+      ),
+    ),
+  );
+  return { ok: true, codes };
+}
+
+/** Cambios sobre todos los vouchers de un evento: archivar o vencimiento. */
+async function saveVoucherEvent(b: Record<string, unknown>) {
+  await ensureVouchers();
+  const event = str(b.event, 'Evento', true, 80);
+  const r =
+    b.expires_on !== undefined
+      ? await stmt(
+          'UPDATE vouchers SET expires_on=?,version=version+1 WHERE event=?',
+          date(b.expires_on, true),
+          event,
+        ).run()
+      : await stmt(
+          'UPDATE vouchers SET archived=?,version=version+1 WHERE event=?',
+          integer(b.archived, 'Archivado', 1),
+          event,
+        ).run();
+  if (!r.meta.changes) throw new Error('Ese evento no tiene vouchers.');
+  return { ok: true, changes: r.meta.changes };
 }
 
 export async function saveOrder(
@@ -3885,6 +3965,10 @@ export async function mutate(
     }
     case 'voucher':
       return saveVoucher(b, actor);
+    case 'voucher_batch':
+      return saveVoucherBatch(b, actor);
+    case 'voucher_event':
+      return saveVoucherEvent(b);
     case 'voucher_delete': {
       await ensureVouchers();
       const id = str(b.id, 'ID', true);

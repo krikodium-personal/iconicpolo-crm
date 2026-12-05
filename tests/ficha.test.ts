@@ -15,6 +15,7 @@ import {
   fichaFileName,
   fichaShareText,
   jpegToPdf,
+  jpegPagesToPdf,
   shortCustomerName,
 } from '../lib/ficha.ts';
 import { productNameEn } from '../lib/product-i18n.ts';
@@ -479,4 +480,19 @@ test('jpegToPdf wraps a jpeg into a one-page PDF', () => {
   assert.equal(text, '%PDF-1.4');
   assert.ok(Buffer.from(pdf).includes(Buffer.from('/DCTDecode')));
   assert.ok(Buffer.from(pdf).includes(Buffer.from(JPEG_1X1)));
+});
+
+test('jpegPagesToPdf arma una página por imagen', () => {
+  const pdf = jpegPagesToPdf([
+    { jpeg: JPEG_1X1, width: 2, height: 1 },
+    { jpeg: JPEG_1X1, width: 1, height: 2 },
+  ]);
+  const text = new TextDecoder('latin1').decode(pdf);
+  assert.ok(text.includes('/Kids [3 0 R 6 0 R] /Count 2'));
+  assert.ok(text.includes('/MediaBox [0 0 595 298]'));
+  assert.ok(text.includes('/MediaBox [0 0 595 1190]'));
+  assert.ok(text.includes('xref\n0 9\n'));
+  // Cada offset del xref apunta al objeto que dice.
+  const offsets = [...text.matchAll(/^(\d{10}) 00000 n $/gm)].map((m) => Number(m[1]));
+  offsets.forEach((offset, i) => assert.ok(text.startsWith(`${i + 1} 0 obj`, offset)));
 });
