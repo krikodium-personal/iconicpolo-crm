@@ -5245,8 +5245,11 @@ button.order-stock-pick strong,
   display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0;
   background: none; font: inherit; color: inherit; cursor: pointer; text-align: left;
 }
-.voucher-event-toggle svg { transition: transform 0.15s ease; flex: none; }
-.voucher-event-toggle[aria-expanded='true'] svg { transform: rotate(90deg); }
+.voucher-event { position: relative; }
+.voucher-event-title { padding-right: 8px; }
+.voucher-event-chevron { position: absolute; top: 6px; right: 16px; }
+.voucher-event-chevron svg { transition: transform 0.15s ease; }
+.voucher-event-chevron[aria-expanded='true'] svg { transform: rotate(180deg); }
 .voucher-event-toggle span {
   font-size: 0.75rem; font-weight: 600; padding: 1px 8px; border-radius: 999px;
   background: rgba(212, 175, 55, 0.16); color: #7a6418;

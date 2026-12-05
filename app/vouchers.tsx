@@ -4,7 +4,7 @@ import {
   Archive,
   ArchiveRestore,
   CalendarClock,
-  ChevronRight,
+  ChevronDown,
   Layers,
   Loader2,
   Pencil,
@@ -469,6 +469,20 @@ export function VouchersBoard({
               <section key={group.event || "-"} className="voucher-group">
                 {group.event ? (
                   <header className="voucher-event">
+                    <button
+                      type="button"
+                      className="icon-button voucher-event-chevron"
+                      aria-expanded={expanded.has(group.event)}
+                      aria-label={
+                        expanded.has(group.event)
+                          ? `Cerrar ${group.event}`
+                          : `Abrir ${group.event}`
+                      }
+                      title={expanded.has(group.event) ? 'Cerrar' : 'Abrir'}
+                      onClick={() => toggleEvent(group.event)}
+                    >
+                      <ChevronDown size={18} aria-hidden="true" />
+                    </button>
                     <div className="voucher-event-title">
                       <h3>
                         <button
@@ -477,7 +491,6 @@ export function VouchersBoard({
                           aria-expanded={expanded.has(group.event)}
                           onClick={() => toggleEvent(group.event)}
                         >
-                          <ChevronRight size={18} aria-hidden="true" />
                           {group.event}
                           <span>{group.visible.length}</span>
                         </button>
