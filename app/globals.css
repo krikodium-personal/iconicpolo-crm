@@ -5240,3 +5240,15 @@ button.order-stock-pick strong,
 .voucher-event h3 { margin: 0; font-size: 1.05rem; font-weight: 650; }
 .voucher-event .task-card-actions { margin: 0; }
 .voucher-batch-preview { grid-column: 1 / -1; margin: 0; }
+
+.voucher-event-toggle {
+  display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0;
+  background: none; font: inherit; color: inherit; cursor: pointer; text-align: left;
+}
+.voucher-event-toggle svg { transition: transform 0.15s ease; flex: none; }
+.voucher-event-toggle[aria-expanded='true'] svg { transform: rotate(90deg); }
+.voucher-event-toggle span {
+  font-size: 0.75rem; font-weight: 600; padding: 1px 8px; border-radius: 999px;
+  background: rgba(212, 175, 55, 0.16); color: #7a6418;
+}
+.voucher-list[hidden] { display: none; }

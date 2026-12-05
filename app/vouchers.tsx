@@ -4,6 +4,7 @@ import {
   Archive,
   ArchiveRestore,
   CalendarClock,
+  ChevronRight,
   Layers,
   Loader2,
   Pencil,
@@ -156,6 +157,16 @@ export function VouchersBoard({
   const [open, setOpen] = useState(false);
   /** El diálogo de alta crea un voucher suelto o un lote de un evento. */
   const [batch, setBatch] = useState(false);
+  /** Eventos abiertos: arrancan todos colapsados. */
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  function toggleEvent(event: string) {
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(event)) next.delete(event);
+      else next.add(event);
+      return next;
+    });
+  }
   const [eventDate, setEventDate] = useState<{
     event: string;
     value: string;
@@ -459,7 +470,18 @@ export function VouchersBoard({
                 {group.event ? (
                   <header className="voucher-event">
                     <div className="voucher-event-title">
-                      <h3>{group.event}</h3>
+                      <h3>
+                        <button
+                          type="button"
+                          className="voucher-event-toggle"
+                          aria-expanded={expanded.has(group.event)}
+                          onClick={() => toggleEvent(group.event)}
+                        >
+                          <ChevronRight size={18} aria-hidden="true" />
+                          {group.event}
+                          <span>{group.visible.length}</span>
+                        </button>
+                      </h3>
                       <dl className="task-meta">
                         <div>
                           <dt>Vouchers</dt>
@@ -572,7 +594,10 @@ export function VouchersBoard({
                     </div>
                   </header>
                 ) : null}
-                <ul className="task-list voucher-list">
+                <ul
+                  className="task-list voucher-list"
+                  hidden={!!group.event && !expanded.has(group.event)}
+                >
                   {group.visible.map(({ voucher, uses, status, totals }) => (
                     <li
                       key={voucher.id}
