@@ -740,6 +740,8 @@ export type CotizacionData = {
   listDiscounts: OrderListDiscount[];
   /** Otros dtos. por ítem (positivo = descuento). */
   otherDiscount: number;
+  /** Voucher aplicado al pedido, si tiene. */
+  voucher?: { code: string; discount: number; amount: number };
   notes: string;
   lines: CotizacionLine[];
 };
@@ -775,6 +777,7 @@ const QUOTE_COPY = {
     listDiscount: (name: string, pct: string) =>
       `Descuento ${name}${pct ? ` · ${pct}` : ''}`,
     otherDiscount: 'Otros descuentos',
+    voucher: (code: string, pct: string) => `Voucher ${code}${pct ? ` · ${pct}` : ''}`,
     adjustments: 'Ajustes',
     specialPrice: 'precio especial',
     footer:
@@ -814,6 +817,7 @@ const QUOTE_COPY = {
     listDiscount: (name: string, pct: string) =>
       `${name} discount${pct ? ` · ${pct}` : ''}`,
     otherDiscount: 'Other discounts',
+    voucher: (code: string, pct: string) => `Voucher ${code}${pct ? ` · ${pct}` : ''}`,
     adjustments: 'Adjustments',
     specialPrice: 'special price',
     footer: 'Import taxes and customs fees are not included.',
@@ -862,12 +866,20 @@ export function buildCotizacionData({
     subtotal: number;
     lists: OrderListDiscount[];
     other: number;
+    voucher?: number;
   };
 }): CotizacionData {
   return {
     subtotal: pricing?.subtotal ?? order.total,
     listDiscounts: pricing?.lists ?? [],
     otherDiscount: pricing?.other ?? 0,
+    voucher: pricing?.voucher
+      ? {
+          code: order.voucher_code || '',
+          discount: order.voucher_discount || 0,
+          amount: pricing.voucher,
+        }
+      : undefined,
     number: order.number,
     date: order.date,
     customerName,
@@ -907,7 +919,8 @@ function CotizacionSheet({
   const dateLabel = quoteDateLabel(quote.date, options.lang);
   const grand = quoteGrandTotal(quote, options);
   const shipping = options.shipping;
-  const discounts = quote.listDiscounts.length > 0 || quote.otherDiscount !== 0;
+  const discounts =
+    quote.listDiscounts.length > 0 || quote.otherDiscount !== 0 || !!quote.voucher;
   return (
     <article className="ficha-sheet">
       <header className="ficha-head">
@@ -1023,6 +1036,22 @@ function CotizacionSheet({
                 {quote.otherDiscount > 0 ? '−' : '+'}
                 {money(Math.abs(quote.otherDiscount))}
               </b>
+            </li>
+          ) : null}
+          {quote.voucher ? (
+            <li className="discount-line">
+              <span>
+                {copy.voucher(
+                  quote.voucher.code,
+                  quote.voucher.discount
+                    ? percentLabel(
+                        quote.voucher.discount,
+                        options.lang === 'en' ? 'en-US' : 'es-AR',
+                      )
+                    : '',
+                )}
+              </span>
+              <b>−{money(quote.voucher.amount)}</b>
             </li>
           ) : null}
           {shipping ? (
@@ -1383,7 +1412,8 @@ async function renderCotizacionCanvas(
   if (
     shipping ||
     quote.listDiscounts.length > 0 ||
-    quote.otherDiscount !== 0
+    quote.otherDiscount !== 0 ||
+    !!quote.voucher
   )
     totalRows.push([copy.subtotal, money(quote.subtotal)]);
   for (const list of quote.listDiscounts)
@@ -1403,6 +1433,19 @@ async function renderCotizacionCanvas(
     totalRows.push([
       quote.otherDiscount > 0 ? copy.otherDiscount : copy.adjustments,
       `${quote.otherDiscount > 0 ? '−' : '+'}${money(Math.abs(quote.otherDiscount))}`,
+    ]);
+  if (quote.voucher)
+    totalRows.push([
+      copy.voucher(
+        quote.voucher.code,
+        quote.voucher.discount
+          ? percentLabel(
+              quote.voucher.discount,
+              options.lang === 'en' ? 'en-US' : 'es-AR',
+            )
+          : '',
+      ),
+      `−${money(quote.voucher.amount)}`,
     ]);
   if (shipping) {
     totalRows.push([

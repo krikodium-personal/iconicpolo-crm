@@ -11,6 +11,7 @@ import useEmblaCarousel from 'embla-carousel-react';
 import type { LucideIcon } from 'lucide-react';
 import {
   ListTodo,
+  Ticket,
   Package,
   Users,
   Truck,
@@ -118,6 +119,7 @@ import {
   friendsPrice,
   margin,
   orderDiscountPercent,
+  percentLabel,
 } from '@/lib/money';
 import {
   describeConfigured,
@@ -162,6 +164,7 @@ import {
   priceListLabel,
 } from '@/lib/order-pricing';
 import { taskIsOpen, tasksNeedAttention } from '@/lib/tasks';
+import { VouchersBoard } from './vouchers';
 
 const nav: { id: string; title: string; short: string; icon: LucideIcon }[] = [
   {
@@ -179,6 +182,7 @@ const nav: { id: string; title: string; short: string; icon: LucideIcon }[] = [
     icon: Package,
   },
   { id: 'clientes', title: 'Clientes', short: 'Clientes', icon: Users },
+  { id: 'vouchers', title: 'Vouchers', short: 'Vouchers', icon: Ticket },
   {
     id: 'proveedores',
     title: 'Proveedores',
@@ -534,7 +538,13 @@ function discountLabel(
   lists: PriceList[] = [],
 ) {
   const list = orderPriceList(order, lists);
-  if (list) return `${priceListLabel(list)} dto.`;
+  const voucher = order.voucher_code
+    ? `Voucher ${order.voucher_code}${
+        order.voucher_discount ? ` · ${percentLabel(order.voucher_discount)}` : ''
+      }`
+    : '';
+  if (list) return [`${priceListLabel(list)} dto.`, voucher].filter(Boolean).join(' + ');
+  if (voucher) return voucher;
   const pct = orderDiscountPercent({
     total: order.total,
     items: order.items.map((item) => ({
@@ -1694,6 +1704,8 @@ export default function CRM({
                     ? 'RESULTADO Y CAJA'
                     : viewModule === 'tareas'
                       ? 'SEGUIMIENTO OPERATIVO'
+                      : viewModule === 'vouchers'
+                        ? 'DESCUENTOS PARA CLIENTES'
                       : 'ICONIC · GESTIÓN COMERCIAL'}
                 </p>
                 <div className="page-heading-row">
@@ -1703,7 +1715,9 @@ export default function CRM({
                   ) : null}
                 </div>
               </div>
-              {viewModule !== 'tareas' && viewModule !== 'dashboard' && (
+              {viewModule !== 'tareas' &&
+                viewModule !== 'dashboard' &&
+                viewModule !== 'vouchers' && (
                 <button
                   className="primary"
                   disabled={!data?.categories.length}
@@ -1809,6 +1823,12 @@ export default function CRM({
               </>
             ) : viewModule === 'tareas' ? (
               <TasksBoard data={data} save={save} />
+            ) : viewModule === 'vouchers' ? (
+              <VouchersBoard
+                data={data}
+                save={save}
+                onOpenOrder={(order) => P({ type: 'order', record: order })}
+              />
             ) : (
               <>
                 {module === 'productos' && data && !archived ? (

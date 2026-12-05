@@ -12,7 +12,8 @@
 import { env } from 'cloudflare:workers';
 import { files } from '@/db';
 import { readUser, unauthorized } from '@/lib/auth';
-import { stmt } from '@/lib/server';
+import { stmt, voucherByCode } from '@/lib/server';
+import { voucherBlockReason } from '@/lib/vouchers';
 import { TEMPLATE_IDS } from '@/lib/configure';
 import {
   mapearCasco,
@@ -207,6 +208,21 @@ export async function GET(request: Request) {
     solicitud.cliente.email.toLowerCase(),
   ).first<{ id: string }>();
 
+  // Voucher del sitio: vale si seguía vigente el día de la solicitud.
+  let voucherId = '';
+  if (solicitud.voucher?.codigo) {
+    const encontrado = await voucherByCode(solicitud.voucher.codigo);
+    const motivo = !encontrado
+      ? `El voucher ${solicitud.voucher.codigo} ya no existe.`
+      : voucherBlockReason(encontrado.voucher, {
+          date: solicitud.creada.slice(0, 10),
+          uses: encontrado.uses,
+          listDiscount: false,
+        });
+    if (motivo) avisos.push(`${motivo} No se aplicó.`);
+    else voucherId = encontrado!.voucher.id;
+  }
+
   const prefill: OrderPrefill = {
     solicitud_id: id,
     customer_id: fila?.id || '',
@@ -220,6 +236,7 @@ export async function GET(request: Request) {
     },
     notes: notasDeSolicitud(solicitud, id, avisos),
     items,
+    ...(voucherId ? { voucher_id: voucherId } : {}),
     avisos,
   };
   return Response.json(prefill, { headers: { 'Cache-Control': 'no-store' } });

@@ -1,3 +1,4 @@
+import type { Voucher } from './vouchers';
 import type { ConfiguredPricing } from './configure';
 import type { TaskKind } from './tasks';
 
@@ -178,6 +179,8 @@ export type Item = {
     sale_mode?: 'percent' | 'fixed';
     /** Precio de lista unitario (sin dto. ni precio especial) al momento de la venta. */
     list_unit_price?: number;
+    /** Lo que le descontó el voucher del pedido a esta línea (centavos). */
+    voucher_amount?: number;
   };
   unit_price: number;
   unit_cost: number;
@@ -207,6 +210,11 @@ export type Order = {
   shipping_amount: number;
   /** Lista de precios default del pedido (ítems pueden cambiarla). */
   price_list_id: string;
+  /** Voucher aplicado (vacío = ninguno). */
+  voucher_id?: string;
+  /** Código y % al momento de aplicarlo: no cambian si después se edita el voucher. */
+  voucher_code?: string;
+  voucher_discount?: number;
   total: number;
   cost: number;
   /** venta = se cobra; sponsoreo = se entrega sin cobro y solo cuenta el costo. */
@@ -362,6 +370,7 @@ export type Data = {
   entries: AccountEntry[];
   payments?: OrderPayment[];
   tasks: Task[];
+  vouchers?: Voucher[];
   currency: string;
 };
 export const ORDER_STATUSES = [
@@ -425,6 +434,7 @@ export const modules = [
   'clientes',
   'pedidos',
   'tareas',
+  'vouchers',
 ] as const;
 export type AccountView = 'board' | 'resultados' | 'movimientos';
 /** Más nuevo primero: por fecha y, dentro del mismo día, por hora de carga. */

@@ -53,6 +53,12 @@ import {
   itemBaseUnitPrice,
 } from '@/lib/money';
 import {
+  voucherBlockReason,
+  voucherLineAmount,
+  voucherOrders,
+  voucherStatus,
+} from '@/lib/vouchers';
+import {
   SHARE_TOTAL,
   conceptLabel,
   entryFxNote,
@@ -2347,7 +2353,7 @@ export function OrderDetail({
             </div>
           ) : (
             <>
-            {pricing.lists.length || pricing.other ? (
+            {pricing.lists.length || pricing.other || pricing.voucher ? (
               <ul className="order-price-breakdown">
                 <li>
                   <span>Subtotal a precio de lista</span>
@@ -2373,6 +2379,17 @@ export function OrderDetail({
                       {pricing.other > 0 ? '−' : '+'}
                       {formatMoney(Math.abs(pricing.other), data.currency)}
                     </b>
+                  </li>
+                ) : null}
+                {pricing.voucher ? (
+                  <li className="discount-line">
+                    <span>
+                      Voucher {record.voucher_code}
+                      {record.voucher_discount
+                        ? ` · ${percentLabel(record.voucher_discount)}`
+                        : ''}
+                    </span>
+                    <b>−{formatMoney(pricing.voucher, data.currency)}</b>
                   </li>
                 ) : null}
               </ul>
@@ -3133,6 +3150,7 @@ export function OrderForm({
     shipping_carrier: record?.shipping_carrier || '',
     shipping_amount: decimal(record?.shipping_amount || 0),
     price_list_id: record?.price_list_id || '',
+    voucher_id: record?.voucher_id || prefill?.voucher_id || '',
   });
   const activePartners = data.partners.filter((partner) => !partner.archived);
   const orderPriceLists = activePriceLists(data);
@@ -3466,17 +3484,69 @@ export function OrderForm({
       product.cost + selected.reduce((s, o) => s + o.cost, 0);
     return withSale(price, cost, { sku: product.sku });
   }
+  // Voucher: el que ya tenía el pedido conserva su %; uno nuevo se valida.
+  const voucherRecord = (data.vouchers || []).find((v) => v.id === f.voucher_id);
+  const keptVoucher =
+    !!record?.voucher_id && record.voucher_id === f.voucher_id;
+  const voucherBp = sponsor
+    ? 0
+    : keptVoucher
+      ? record?.voucher_discount || 0
+      : voucherRecord?.discount || 0;
+  const listDiscountInOrder = [
+    f.price_list_id,
+    ...items
+      .filter((item) => item.discount_mode !== 'fixed')
+      .map((item) =>
+        item.snapshot
+          ? item.snapshot.selections.price_list_id || ''
+          : item.price_mode && item.price_mode !== 'list' && item.price_mode !== 'manual'
+            ? item.price_mode
+            : '',
+      ),
+  ].some(
+    (listId) =>
+      !!listId &&
+      ((data.price_lists || []).find((list) => list.id === listId)?.discount || 0) > 0,
+  );
+  const voucherProblem = !f.voucher_id
+    ? null
+    : !voucherRecord && !keptVoucher
+      ? 'Ese voucher ya no existe.'
+      : voucherRecord
+        ? voucherBlockReason(voucherRecord, {
+            date: f.date,
+            uses: keptVoucher
+              ? 0
+              : voucherOrders(voucherRecord, data.orders, record?.id).length,
+            listDiscount: listDiscountInOrder,
+            sponsor,
+          })
+        : null;
   let total = 0,
-    cost = 0;
+    cost = 0,
+    voucherTotal = 0;
   for (const i of items) {
     try {
       const t = itemTotals(i);
-      total += t.total;
+      const off = voucherProblem ? 0 : voucherLineAmount(t.total, voucherBp);
+      total += t.total - off;
+      voucherTotal += off;
       cost += t.cost;
     } catch {
       /* Draft line incomplete. */
     }
   }
+  const voucherChoices = (data.vouchers || []).filter(
+    (voucher) =>
+      voucher.id === f.voucher_id ||
+      voucher.id === record?.voucher_id ||
+      voucherStatus(
+        voucher,
+        voucherOrders(voucher, data.orders, record?.id).length,
+        f.date || today(),
+      ) === 'activo',
+  );
   return (
     <form
       onSubmit={async (e) => {
@@ -3565,6 +3635,7 @@ export function OrderForm({
               );
             used.set(key, taken + hold.quantity);
           }
+          if (voucherProblem) throw new Error(voucherProblem);
           const paidAmount =
             sponsor || orderIsQuote(f.status) ? 0 : parseDecimal(f.paid);
           if (paidAmount > 0 && !f.paid_partner_id)
@@ -3585,6 +3656,7 @@ export function OrderForm({
               ? parseDecimal(f.shipping_amount)
               : 0,
             price_list_id: f.price_list_id || '',
+            voucher_id: sponsor ? '' : f.voucher_id,
             id: record?.id,
             version: record?.version,
             items: items.map((i) => {
@@ -3827,6 +3899,41 @@ export function OrderForm({
                     value: list.id,
                     label: `${list.name} · ${percent(list.discount)}%`,
                   })),
+                ]}
+              />
+            </Field>
+          ) : null}
+          {!sponsor ? (
+            <Field
+              label="Voucher"
+              wide
+              pending={!!voucherProblem}
+              pendingLabel={voucherProblem || ''}
+            >
+              <Pick
+                disabled={closed}
+                label="Voucher"
+                value={f.voucher_id}
+                onChange={(v) => set({ ...f, voucher_id: v })}
+                options={[
+                  { value: '', label: 'Sin voucher' },
+                  ...voucherChoices.map((voucher) => ({
+                    value: voucher.id,
+                    label: `${voucher.code} · ${percentLabel(
+                      voucher.id === record?.voucher_id && record?.voucher_discount
+                        ? record.voucher_discount
+                        : voucher.discount,
+                    )} · vence ${formatDate(voucher.expires_on)}`,
+                  })),
+                  ...(f.voucher_id &&
+                  !voucherChoices.some((voucher) => voucher.id === f.voucher_id)
+                    ? [
+                        {
+                          value: f.voucher_id,
+                          label: record?.voucher_code || 'Voucher borrado',
+                        },
+                      ]
+                    : []),
                 ]}
               />
             </Field>
@@ -4772,6 +4879,13 @@ export function OrderForm({
               Ganancia de Iconic{' '}
               <b>{formatMoney(total - cost, data.currency)}</b>
             </span>
+            {voucherTotal ? (
+              <span>
+                Voucher {voucherRecord?.code || record?.voucher_code} ·{' '}
+                {percentLabel(voucherBp)}{' '}
+                <b>−{formatMoney(voucherTotal, data.currency)}</b>
+              </span>
+            ) : null}
             <span>
               Total del pedido{' '}
               <strong>{formatMoney(total, data.currency)}</strong>

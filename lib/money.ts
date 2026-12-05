@@ -287,7 +287,11 @@ export function orderPriceBreakdown(
       unit_price: number;
       quantity: number;
       total: number;
-      selections: { price_list_id?: string; sale_mode?: string };
+      selections: {
+        price_list_id?: string;
+        sale_mode?: string;
+        voucher_amount?: number;
+      };
     }[];
   },
   lists: { id: string; name: string; discount: number }[],
@@ -295,12 +299,16 @@ export function orderPriceBreakdown(
 ) {
   let subtotal = 0;
   let other = 0;
+  let voucher = 0;
   const byList = new Map<string, OrderListDiscount>();
   order.items.forEach((item, index) => {
     const listLine = listUnit(index) * item.quantity;
     subtotal += listLine;
+    // El total del ítem ya tiene restado el voucher: se separa para mostrarlo aparte.
+    const voucherLine = Number(item.selections.voucher_amount) || 0;
+    voucher += voucherLine;
     if (item.selections.sale_mode === 'fixed') {
-      other += listLine - item.total;
+      other += listLine - item.total - voucherLine;
       return;
     }
     const afterList = item.unit_price * item.quantity;
@@ -316,12 +324,13 @@ export function orderPriceBreakdown(
       current.amount += listLine - afterList;
       byList.set(list.id, current);
     } else other += listLine - afterList;
-    other += afterList - item.total;
+    other += afterList - item.total - voucherLine;
   });
   return {
     subtotal,
     lists: [...byList.values()].filter((entry) => entry.amount !== 0),
     other,
+    voucher,
   };
 }
 

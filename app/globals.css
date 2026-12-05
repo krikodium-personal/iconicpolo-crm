@@ -5118,3 +5118,110 @@ button.order-stock-pick strong,
   color: #758579;
   text-align: right;
 }
+
+/* Vouchers */
+.voucher-code {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #1d342b;
+  cursor: pointer;
+}
+.voucher-code span {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: #8b6628;
+}
+.voucher-status {
+  display: inline-flex;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #eceff1;
+  color: #455a64;
+}
+.voucher-status-activo {
+  background: #e4f0e5;
+  color: #2f6a48;
+}
+.voucher-status-vencido {
+  background: #fdecee;
+  color: #b42318;
+}
+.voucher-status-agotado {
+  background: #fbefd9;
+  color: #8b6628;
+}
+.voucher-card.voucher-vencido,
+.voucher-card.voucher-agotado,
+.voucher-card.voucher-archivado {
+  opacity: 0.8;
+}
+.voucher-stack-field .check {
+  min-height: 40px;
+}
+.voucher-detail-dialog {
+  max-width: min(920px, calc(100vw - 32px));
+}
+.voucher-summary {
+  margin: 4px 0 12px;
+}
+.voucher-uses-wrap {
+  overflow-x: auto;
+}
+.voucher-uses {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.voucher-uses th,
+.voucher-uses td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #e4ebe2;
+  text-align: left;
+  white-space: nowrap;
+}
+.voucher-uses th {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #7a897e;
+  font-weight: 600;
+}
+.voucher-uses .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.voucher-uses small {
+  color: #7a897e;
+}
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.voucher-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #fbefd9;
+  color: #8b6628;
+  font-size: 12px;
+  font-weight: 600;
+}

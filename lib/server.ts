@@ -48,6 +48,13 @@ import {
 } from './account';
 import { TASK_KINDS } from './tasks';
 import {
+  normalizeVoucherCode,
+  validVoucherCode,
+  voucherBlockReason,
+  voucherLineAmount,
+  type Voucher,
+} from './vouchers';
+import {
   cabezadaRiendasLabel,
   cabezadaStockKey,
   isCabezadaProduct,
@@ -686,6 +693,61 @@ export async function ensureAccountTables() {
     await d.batch(entryAlters as ReturnType<typeof stmt>[]);
   await ensureTasksTable();
   await ensurePriceLists();
+}
+
+export async function ensureVouchers() {
+  const d = db();
+  await d.batch([
+    d.prepare(
+      "CREATE TABLE IF NOT EXISTS vouchers (id text PRIMARY KEY NOT NULL, code text NOT NULL, discount integer NOT NULL, expires_on text NOT NULL DEFAULT '', max_uses integer NOT NULL DEFAULT 0, stackable integer NOT NULL DEFAULT 0, note text NOT NULL DEFAULT '', archived integer NOT NULL DEFAULT 0, created_at text NOT NULL, created_by text NOT NULL DEFAULT '', version integer NOT NULL DEFAULT 1)",
+    ),
+    d.prepare(
+      'CREATE UNIQUE INDEX IF NOT EXISTS vouchers_code ON vouchers(code)',
+    ),
+  ]);
+  const names = await columnNames('orders');
+  const alters = [
+    await addColumn('orders', names, 'voucher_id', "voucher_id text NOT NULL DEFAULT ''"),
+    await addColumn('orders', names, 'voucher_code', "voucher_code text NOT NULL DEFAULT ''"),
+    await addColumn('orders', names, 'voucher_discount', 'voucher_discount integer NOT NULL DEFAULT 0'),
+  ].filter(Boolean);
+  if (alters.length) await d.batch(alters as ReturnType<typeof stmt>[]);
+}
+
+function voucherRow(row: unknown): Voucher {
+  const v = obj(row);
+  return {
+    id: String(v.id),
+    code: String(v.code || ''),
+    discount: Number(v.discount) || 0,
+    expires_on: typeof v.expires_on === 'string' ? v.expires_on : '',
+    max_uses: Number(v.max_uses) || 0,
+    stackable: Number(v.stackable) ? 1 : 0,
+    note: typeof v.note === 'string' ? v.note : '',
+    archived: Number(v.archived) ? 1 : 0,
+    created_at: typeof v.created_at === 'string' ? v.created_at : '',
+    created_by: typeof v.created_by === 'string' ? v.created_by : '',
+    version: Number(v.version) || 1,
+  };
+}
+
+/** Voucher por código, para el sitio. null si no existe. */
+export async function voucherByCode(code: string) {
+  await ensureVouchers();
+  const row = await stmt(
+    'SELECT * FROM vouchers WHERE code=? LIMIT 1',
+    normalizeVoucherCode(code),
+  ).first();
+  if (!row) return null;
+  const voucher = voucherRow(row);
+  const uses =
+    (
+      await stmt(
+        'SELECT COUNT(*) n FROM orders WHERE voucher_id=? AND deleted=0',
+        voucher.id,
+      ).first<{ n: number }>()
+    )?.n || 0;
+  return { voucher, uses };
 }
 
 export async function ensureTasksTable() {
@@ -1462,6 +1524,7 @@ async function latestPaymentPartner(orderId: string, excludeId = '') {
 
 export async function allData() {
   await ensureAccountTables();
+  await ensureVouchers();
   await ensureConfiguredCatalog();
   const d = db();
   const [
@@ -1479,6 +1542,7 @@ export async function allData() {
     entries,
     tasks,
     payments,
+    vouchers,
   ] = await d.batch([
     d.prepare('SELECT * FROM contacts ORDER BY name'),
     d.prepare(
@@ -1506,6 +1570,7 @@ export async function allData() {
       'SELECT * FROM tasks ORDER BY done ASC, due_date ASC, created_at DESC',
     ),
     d.prepare('SELECT * FROM order_payments ORDER BY date ASC, created_at ASC'),
+    d.prepare('SELECT * FROM vouchers ORDER BY archived ASC, created_at DESC'),
   ]);
   const items = i.results.map((r) => decode<Item>(r, ['selections']));
   return {
@@ -1538,6 +1603,10 @@ export async function allData() {
           typeof row.cost_partner_id === 'string' ? row.cost_partner_id : '',
         price_list_id:
           typeof row.price_list_id === 'string' ? row.price_list_id : '',
+        voucher_id: typeof row.voucher_id === 'string' ? row.voucher_id : '',
+        voucher_code:
+          typeof row.voucher_code === 'string' ? row.voucher_code : '',
+        voucher_discount: Number(row.voucher_discount) || 0,
         kind: row.kind === 'sponsoreo' ? 'sponsoreo' : 'venta',
         items: items.filter((item) => item.order_id === row.id),
       };
@@ -1643,6 +1712,7 @@ export async function allData() {
       version: Number(row.version) || 1,
       created_by: typeof row.created_by === 'string' ? row.created_by : '',
     })),
+    vouchers: vouchers.results.map(voucherRow),
     currency: s.results[0] ? obj(s.results[0]).currency : 'ARS',
   };
 }
@@ -1966,6 +2036,132 @@ async function customerIdForOrder(b: Record<string, unknown>) {
   )
     throw new Error('Seleccioná un cliente activo.');
   return customer;
+}
+
+/**
+ * El voucher que lleva el pedido, ya validado, o null.
+ *
+ * Si el pedido ya tenía ese voucher se respeta el % con que se aplicó y no se
+ * vuelve a mirar el vencimiento ni el tope: editar un pedido viejo no le saca
+ * el descuento. Un voucher nuevo se valida contra la fecha del pedido.
+ */
+async function orderVoucher(
+  b: Record<string, unknown>,
+  existing: Order | null | undefined,
+  order: { id: string; sponsor: boolean; date: string; items: Item[] },
+) {
+  await ensureVouchers();
+  const voucherId = str(b.voucher_id || '', 'Voucher', false, 64);
+  if (!voucherId) return null;
+  const row = await stmt('SELECT * FROM vouchers WHERE id=?', voucherId).first();
+  const kept =
+    existing?.voucher_id === voucherId && existing.voucher_discount
+      ? {
+          id: voucherId,
+          code: existing.voucher_code || '',
+          discount: Number(existing.voucher_discount) || 0,
+        }
+      : null;
+  if (!row && !kept) throw new Error('Voucher no disponible.');
+  const voucher = row ? voucherRow(row) : null;
+  // Listas con descuento en el pedido o en sus líneas.
+  const lists = (
+    await stmt('SELECT id, discount FROM price_lists').all<{
+      id: string;
+      discount: number;
+    }>()
+  ).results;
+  const listIds = [
+    str(b.price_list_id || '', 'Lista de precios', false, 64),
+    ...order.items
+      .filter((item) => item.selections.sale_mode !== 'fixed')
+      .map((item) => item.selections.price_list_id || ''),
+  ];
+  const listDiscount = listIds.some(
+    (listId) =>
+      !!listId && (lists.find((list) => list.id === listId)?.discount || 0) > 0,
+  );
+  if (kept) {
+    if (order.sponsor) throw new Error('Un sponsoreo no lleva voucher.');
+    if (listDiscount && voucher && !voucher.stackable)
+      throw new Error(
+        `El voucher ${kept.code} no se acumula con una lista de precios con descuento.`,
+      );
+    return kept;
+  }
+  if (!voucher) throw new Error('Voucher no disponible.');
+  const uses =
+    (
+      await stmt(
+        'SELECT COUNT(*) n FROM orders WHERE voucher_id=? AND deleted=0 AND id<>?',
+        voucher.id,
+        order.id,
+      ).first<{ n: number }>()
+    )?.n || 0;
+  const reason = voucherBlockReason(voucher, {
+    date: order.date,
+    uses,
+    listDiscount,
+    sponsor: order.sponsor,
+  });
+  if (reason) throw new Error(reason);
+  return { id: voucher.id, code: voucher.code, discount: voucher.discount };
+}
+
+/** Alta y edición de un voucher. */
+async function saveVoucher(b: Record<string, unknown>, actor: { id: string }) {
+  await ensureVouchers();
+  const code = normalizeVoucherCode(b.code);
+  if (!validVoucherCode(code))
+    throw new Error(
+      'El código va en letras y números, sin espacios, de 3 a 32 caracteres (ej. ICONIC20).',
+    );
+  const discount = integer(b.discount, 'Descuento', 10000);
+  if (discount <= 0) throw new Error('El descuento tiene que ser mayor a 0%.');
+  const expiresOn = date(b.expires_on, true);
+  const maxUses = integer(b.max_uses ?? 0, 'Usos máximos', 100000);
+  const stackable = integer(b.stackable ?? 0, 'Acumulable', 1);
+  const note = str(b.note || '', 'Nota', false, 500);
+  const archived = integer(b.archived ?? 0, 'Archivado', 1);
+  const clash = await stmt(
+    'SELECT id FROM vouchers WHERE code=? AND id<>?',
+    code,
+    String(b.id || ''),
+  ).first();
+  if (clash) throw new Error(`Ya existe un voucher ${code}.`);
+  if (b.id) {
+    const id = str(b.id, 'ID', true);
+    const version = integer(b.version, 'Versión');
+    const r = await stmt(
+      'UPDATE vouchers SET code=?,discount=?,expires_on=?,max_uses=?,stackable=?,note=?,archived=?,version=version+1 WHERE id=? AND version=?',
+      code,
+      discount,
+      expiresOn,
+      maxUses,
+      stackable,
+      note,
+      archived,
+      id,
+      version,
+    ).run();
+    if (!r.meta.changes)
+      throw new Error('Otro cambio actualizó este voucher. Recargá antes de editar.');
+    return { id };
+  }
+  const id = crypto.randomUUID();
+  await stmt(
+    'INSERT INTO vouchers(id,code,discount,expires_on,max_uses,stackable,note,archived,created_at,created_by,version) VALUES(?,?,?,?,?,?,?,0,?,?,1)',
+    id,
+    code,
+    discount,
+    expiresOn,
+    maxUses,
+    stackable,
+    note,
+    new Date().toISOString(),
+    actor.id,
+  ).run();
+  return { id };
 }
 
 export async function saveOrder(
@@ -2323,11 +2519,29 @@ export async function saveOrder(
       total: sponsor ? 0 : totals.total,
       cost: totals.cost,
     };
-    const { cost_partner_id: _drop, ...restSelections } = draftItem.selections;
+    const {
+      cost_partner_id: _drop,
+      voucher_amount: _voucher,
+      ...restSelections
+    } = draftItem.selections;
     draftItem.selections = restSelections;
     items.push(draftItem);
   }
   await assertFromStockAvailable(id, items);
+  const voucher = await orderVoucher(b, existing, {
+    id,
+    sponsor,
+    date: date(b.date, true),
+    items,
+  });
+  if (voucher) {
+    for (const item of items) {
+      const amount = voucherLineAmount(item.total, voucher.discount);
+      if (!amount) continue;
+      item.total -= amount;
+      item.selections = { ...item.selections, voucher_amount: amount };
+    }
+  }
   const total = integer(items.reduce((s, i) => s + i.total, 0));
   const cost = integer(items.reduce((s, i) => s + i.cost, 0));
   const paid = sponsor ? 0 : integer(b.paid, 'Cobrado');
@@ -2391,7 +2605,7 @@ export async function saveOrder(
   if (existing) {
     statements.push(
       stmt(
-        'UPDATE orders SET customer_id=?,date=?,delivery=?,paid=?,paid_partner_id=?,cost_partner_id=?,invoice=?,notes=?,shipping_carrier=?,shipping_amount=?,price_list_id=?,total=?,cost=?,kind=?,version=? WHERE id=?',
+        'UPDATE orders SET customer_id=?,date=?,delivery=?,paid=?,paid_partner_id=?,cost_partner_id=?,invoice=?,notes=?,shipping_carrier=?,shipping_amount=?,price_list_id=?,voucher_id=?,voucher_code=?,voucher_discount=?,total=?,cost=?,kind=?,version=? WHERE id=?',
         customer,
         orderDate,
         delivery,
@@ -2403,6 +2617,9 @@ export async function saveOrder(
         shippingCarrier,
         shippingAmount,
         orderPriceListId,
+        voucher?.id || '',
+        voucher?.code || '',
+        voucher?.discount || 0,
         total,
         cost,
         kind,
@@ -2414,7 +2631,7 @@ export async function saveOrder(
   } else {
     statements.push(
       stmt(
-        "INSERT INTO orders(id,number,customer_id,date,delivery,status,paid,paid_partner_id,cost_partner_id,invoice,notes,currency,shipping_carrier,shipping_amount,price_list_id,total,cost,kind,created_by) VALUES (?,?,?,?,?,'nuevo',?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO orders(id,number,customer_id,date,delivery,status,paid,paid_partner_id,cost_partner_id,invoice,notes,currency,shipping_carrier,shipping_amount,price_list_id,voucher_id,voucher_code,voucher_discount,total,cost,kind,created_by) VALUES (?,?,?,?,?,'nuevo',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         id,
         number,
         customer,
@@ -2429,6 +2646,9 @@ export async function saveOrder(
         shippingCarrier,
         shippingAmount,
         orderPriceListId,
+        voucher?.id || '',
+        voucher?.code || '',
+        voucher?.discount || 0,
         total,
         cost,
         kind,
@@ -3661,6 +3881,23 @@ export async function mutate(
           : stmt('DELETE FROM contacts WHERE id=?', id),
       ]);
       if (!r[2]?.meta.changes) throw new Error('Proveedor no disponible.');
+      return { ok: true };
+    }
+    case 'voucher':
+      return saveVoucher(b, actor);
+    case 'voucher_delete': {
+      await ensureVouchers();
+      const id = str(b.id, 'ID', true);
+      const used = await stmt(
+        'SELECT COUNT(*) n FROM orders WHERE voucher_id=?',
+        id,
+      ).first<{ n: number }>();
+      if ((used?.n || 0) > 0)
+        throw new Error(
+          'Ese voucher figura en pedidos: archivalo en lugar de borrarlo.',
+        );
+      const r = await stmt('DELETE FROM vouchers WHERE id=?', id).run();
+      if (!r.meta.changes) throw new Error('Voucher no disponible.');
       return { ok: true };
     }
     case 'task_delete': {

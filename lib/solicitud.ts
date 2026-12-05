@@ -71,6 +71,8 @@ export type SolicitudSitio = {
     disenoTaco?: DisenoTacoSitio;
     imagenes: Array<{ label: string; mimeType: string; dataUrl: string }>;
   }>;
+  /** Voucher que cargó el cliente; el sitio ya lo validó al enviar. */
+  voucher?: { codigo: string; descuento: number };
 };
 
 /**
@@ -171,6 +173,8 @@ export type OrderPrefill = {
   };
   notes: string;
   items: PrefillItem[];
+  /** Voucher que cargó el cliente en el sitio, si sigue siendo válido. */
+  voucher_id?: string;
   /** Lo que no se pudo traducir y hay que revisar a mano. */
   avisos: string[];
 };
@@ -532,6 +536,10 @@ export function notasDeSolicitud(
   ].filter(Boolean);
   if (datos.length) partes.push(datos.join(' · '));
   if (cliente.notes) partes.push(`Notas del cliente: ${cliente.notes}`);
+  if (solicitud.voucher?.codigo)
+    partes.push(
+      `Voucher del cliente: ${solicitud.voucher.codigo} (${solicitud.voucher.descuento / 100}%).`,
+    );
   for (const item of solicitud.items) {
     // Cascos y tacos ya viajan en la configuración; el resto sólo existe como texto.
     if (item.diseno || item.disenoTaco) continue;
