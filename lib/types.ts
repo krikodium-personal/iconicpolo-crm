@@ -128,6 +128,13 @@ export type Product = {
   promo_value: number;
   /** Precio exacto opcional por id de lista (centavos). */
   list_prices: Record<string, number>;
+  /** Moneda en que se cargaron costo y precio; vacío = moneda del CRM. */
+  money_currency?: string;
+  /** Tipo de cambio fijo con que se convirtieron (centavos de ARS por US$). */
+  fx_rate?: number;
+  /** Costo y precio tal como se cargaron, en `money_currency`. */
+  cost_original?: number;
+  price_original?: number;
   photos: string[];
   options: Option[];
   attributes: Record<string, string>;

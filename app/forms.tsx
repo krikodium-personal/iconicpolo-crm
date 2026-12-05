@@ -43,7 +43,10 @@ import {
   priceFromList,
   resolveListBasePrice,
   previewFx,
+  formatRate,
   discounted,
+  usdFromArs,
+  arsFromUsd,
   listPercentForMode,
   orderPriceBreakdown,
   percentLabel,
@@ -60,6 +63,7 @@ import {
   shareLabel,
   sharesTotal,
   type MovementRef,
+  amountIn,
 } from '@/lib/account';
 import { closedFields, findVariantProduct, skuFields } from '@/lib/variants';
 import { direccionLista, direccionCashflow } from '@/lib/lista-direccion';
@@ -142,6 +146,18 @@ import { orderPricing } from '@/lib/order-pricing';
 import { whatsapp, whatsappGroup } from '@/lib/whatsapp';
 export type Save = (body: Record<string, unknown>) => Promise<void>;
 export { whatsapp, whatsappGroup };
+/** «US$ 6,27 · ARS 9.750 a 1.555,02» si se cargó en la otra moneda. */
+function withOriginal(
+  amount: number,
+  original: number | undefined,
+  product: Pick<Product, 'money_currency' | 'fx_rate'>,
+  currency: string,
+) {
+  const base = formatMoney(amount, currency);
+  if (!product.money_currency || product.money_currency === currency)
+    return base;
+  return `${base} · ${product.money_currency} ${formatRate(original || 0)} a ${formatRate(product.fx_rate || 0)}`;
+}
 function activePriceLists(data: Data) {
   return (data.price_lists || []).filter((list) => !list.archived);
 }
@@ -648,8 +664,22 @@ export function ProductForm({
       '',
     supplier_id: record?.supplier_id || '',
     unit: (record?.unit || 'unidad') as ProductUnit,
-    cost: decimal(record?.cost || 0),
-    price: decimal(record?.price || 0),
+    // Con el toggle en la otra moneda se edita lo que se cargó originalmente.
+    money_currency:
+      record?.money_currency && record.money_currency !== data.currency
+        ? record.money_currency
+        : data.currency,
+    fx_rate: record?.fx_rate ? decimal(record.fx_rate) : '',
+    cost: decimal(
+      record?.money_currency && record.money_currency !== data.currency
+        ? record.cost_original || 0
+        : record?.cost || 0,
+    ),
+    price: decimal(
+      record?.money_currency && record.money_currency !== data.currency
+        ? record.price_original || 0
+        : record?.price || 0,
+    ),
     list_prices: Object.fromEntries(
       activePriceLists(data).map((list) => [
         list.id,
@@ -678,8 +708,16 @@ export function ProductForm({
     lists: { id: string; name: string; amount: number }[];
   } | null = null;
   try {
-    const price = parseDecimal(f.price),
-      cost = parseDecimal(f.cost);
+    const converted = f.money_currency !== data.currency;
+    const rate = converted ? parseDecimal(f.fx_rate) : 0;
+    const toBase = (amount: number) =>
+      !converted
+        ? amount
+        : data.currency === 'USD'
+          ? usdFromArs(amount, rate)
+          : arsFromUsd(amount, rate);
+    const price = toBase(parseDecimal(f.price)),
+      cost = toBase(parseDecimal(f.cost));
     calc = {
       cost,
       price,
@@ -729,6 +767,11 @@ export function ProductForm({
             ...f,
             cost: parseDecimal(f.cost),
             price: parseDecimal(f.price),
+            money_currency: f.money_currency,
+            fx_rate:
+              f.money_currency !== data.currency
+                ? parseDecimal(f.fx_rate)
+                : 0,
             list_prices: listPrices,
             ff_discount: 0,
             ff_price: null,
@@ -836,8 +879,41 @@ export function ProductForm({
       <section className="form-section">
         <h3>Precios y rentabilidad · {data.currency}</h3>
         <div className="form-grid">
+          <div className="field">
+            <span>Moneda de costo y precio</span>
+            <fieldset className="seg money-currency">
+              <legend className="sr-only">Moneda de costo y precio</legend>
+              {(['USD', 'ARS'] as const).map((currency) => (
+                <button
+                  key={currency}
+                  type="button"
+                  className={f.money_currency === currency ? 'selected' : ''}
+                  aria-pressed={f.money_currency === currency}
+                  onClick={() => set({ ...f, money_currency: currency })}
+                >
+                  {currency === 'USD' ? 'Dólares' : 'Pesos'}
+                </button>
+              ))}
+            </fieldset>
+            <small className="hint">
+              {f.money_currency === data.currency
+                ? `Costo y precio en ${data.currency}.`
+                : `Se cargan en ${f.money_currency} y se pasan a ${data.currency} con el tipo de cambio de hoy, que queda fijo.`}
+            </small>
+          </div>
+          {f.money_currency !== data.currency ? (
+            <Field label="Tipo de cambio * (ARS por US$)">
+              <input
+                required
+                inputMode="decimal"
+                placeholder="Ej. 1560"
+                value={f.fx_rate}
+                onChange={(e) => set({ ...f, fx_rate: e.target.value })}
+              />
+            </Field>
+          ) : null}
           <Field
-            label="Costo unitario *"
+            label={`Costo unitario${f.money_currency !== data.currency ? ` (${f.money_currency})` : ''} *`}
             pending={
               f.attributes.Costo === 'Pendiente de definir' &&
               (f.cost === '' || f.cost === '0' || f.cost === '0.00')
@@ -851,7 +927,7 @@ export function ProductForm({
             />
           </Field>
           <Field
-            label="Precio de lista *"
+            label={`Precio de lista${f.money_currency !== data.currency ? ` (${f.money_currency})` : ''} *`}
             pending={
               f.attributes['Precio de lista'] === 'Pendiente de definir' &&
               f.price.trim() === ''
@@ -868,7 +944,7 @@ export function ProductForm({
             priceLists.map((list) => (
               <Field
                 key={list.id}
-                label={`Precio exacto · ${list.name}`}
+                label={`Precio exacto · ${list.name}${f.money_currency !== data.currency ? ` (${data.currency})` : ''}`}
                 pending={
                   list.id === 'list-friends-family' &&
                   f.attributes['Precio F&F'] === 'Pendiente de definir' &&
@@ -1073,6 +1149,7 @@ export function ProductForm({
               Sin movimientos. Registrá un ingreso desde Productos / Stock.
             </p>
           )}
+          <ProductSupplierPayments record={record} data={data} />
         </section>
       )}
       {onCancel && (
@@ -1084,6 +1161,104 @@ export function ProductForm({
       )}
       <Footer busy={busy || uploading} error={error} />
     </form>
+  );
+}
+/** Quiénes pagaron una carga: los socios de sus pagos a proveedor. */
+function loadPayersLabel(
+  data: Data,
+  load: Pick<Movement, 'id' | 'paid_partner_id'>,
+) {
+  const ids = [
+    ...new Set(
+      (data.entries || [])
+        .filter(
+          (entry) =>
+            entry.concept === 'pago_proveedor' &&
+            (entry.stock_movement_id === load.id ||
+              (entry.stock_movement_ids || []).includes(load.id)),
+        )
+        .map((entry) => entry.partner_id),
+    ),
+  ];
+  const names = (ids.length ? ids : [load.paid_partner_id])
+    .map((id) => actorName(data.partners, id) || 'Sin socio');
+  return names.join(' y ');
+}
+/**
+ * Pagos al proveedor de un producto: los que cubren alguna de sus cargas de
+ * stock. Van aparte de las cargas porque una compra (y su pago) puede
+ * repartirse en varias cargas, una por quien tiene las unidades.
+ */
+function ProductSupplierPayments({
+  record,
+  data,
+}: {
+  record: Product;
+  data: Data;
+}) {
+  const loads = new Map(
+    data.movements
+      .filter((m) => m.product_id === record.id && m.quantity > 0 && !m.order_id)
+      .map((m) => [m.id, m]),
+  );
+  const payments = (data.entries || [])
+    .filter(
+      (entry) =>
+        entry.concept === 'pago_proveedor' &&
+        ((entry.stock_movement_id && loads.has(entry.stock_movement_id)) ||
+          (entry.stock_movement_ids || []).some((id) => loads.has(id))),
+    )
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const covered = (entry: (typeof payments)[number]) => {
+    const ids = entry.stock_movement_id
+      ? [entry.stock_movement_id]
+      : (entry.stock_movement_ids || []).filter((id) => loads.has(id));
+    return ids
+      .map((id) => loads.get(id))
+      .filter((m): m is Movement => !!m)
+      .map((m) => `${m.quantity} ${stockPlaceLabel(m.location)}`)
+      .join(' + ');
+  };
+  return (
+    <>
+      <h4 className="history-subhead">Pagos al proveedor</h4>
+      {payments.length ? (
+        payments.map((entry) => {
+          const supplier = data.contacts.find((c) => c.id === entry.supplier_id);
+          const other = entry.currency && entry.currency !== data.currency;
+          return (
+            <div key={entry.id} className="history-line">
+              <div>
+                Pago a proveedor
+                <small>
+                  {[
+                    actorName(data.partners, entry.partner_id) || 'Sin socio',
+                    supplier?.name,
+                    `cubre ${covered(entry)}`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </small>
+                <small>{formatDate(entry.date)}</small>
+              </div>
+              <strong className="negative">
+                {formatMoney(entry.amount, entry.currency || data.currency)}
+                {other ? (
+                  <small>
+                    {formatMoney(amountIn(entry, data.currency), data.currency)}
+                  </small>
+                ) : null}
+              </strong>
+            </div>
+          );
+        })
+      ) : (
+        <p className="hint">
+          Sin pagos registrados. Se cargan desde Estado de cuenta → Movimientos
+          (pago a proveedor) eligiendo las cargas de stock que paga.
+        </p>
+      )}
+    </>
   );
 }
 function Fact({
@@ -1287,7 +1462,12 @@ export function ProductDetail({
             value={
               costPending
                 ? 'Pendiente'
-                : formatMoney(record.cost, data.currency)
+                : withOriginal(
+                    record.cost,
+                    record.cost_original,
+                    record,
+                    data.currency,
+                  )
             }
             pending={costPending}
           />
@@ -1296,7 +1476,12 @@ export function ProductDetail({
             value={
               pricePending
                 ? 'Pendiente'
-                : formatMoney(record.price, data.currency)
+                : withOriginal(
+                    record.price,
+                    record.price_original,
+                    record,
+                    data.currency,
+                  )
             }
             pending={pricePending}
           />
@@ -1473,6 +1658,7 @@ export function ProductDetail({
         {!movements.length && !reservations.length ? (
           <p className="hint">Sin movimientos registrados.</p>
         ) : null}
+        <ProductSupplierPayments record={record} data={data} />
       </section>
     </div>
   );
@@ -1497,9 +1683,7 @@ export function ProductDetail({
           const paidLabel =
             m.quantity > 0 && !m.order_id
               ? m.cost_paid
-                ? `Pagado · ${
-                    actorName(data.partners, m.paid_partner_id) || 'Sin socio'
-                  }`
+                ? `Pagado · ${loadPayersLabel(data, m)}`
                 : COST_PENDING
               : '';
           return (
@@ -4836,9 +5020,25 @@ export function StockItemDetail({
   }
   const supplierId = row?.supplier_id || inbound?.supplier_id || '';
   const supplier = data.contacts.find((c) => c.id === supplierId);
-  const paidBy = inbound?.cost_paid
-    ? actorName(data.partners, inbound.paid_partner_id) || 'Sin socio'
-    : '';
+  const loadPayments = inbound
+    ? (data.entries || []).filter(
+        (entry) =>
+          entry.concept === 'pago_proveedor' &&
+          (entry.stock_movement_id === inbound.id ||
+            (entry.stock_movement_ids || []).includes(inbound.id)),
+      )
+    : [];
+  // Con varios pagos (reparto entre socios), cada uno con lo que puso.
+  const paidBy = !inbound?.cost_paid
+    ? ''
+    : loadPayments.length > 1
+      ? loadPayments
+          .map(
+            (entry) =>
+              `${actorName(data.partners, entry.partner_id) || 'Sin socio'} ${formatMoney(entry.amount, entry.currency || data.currency)}`,
+          )
+          .join(' · ')
+      : actorName(data.partners, inbound.paid_partner_id) || 'Sin socio';
   const heading = stockItemHeading(record, config);
   const location = row?.location || inbound?.location || '';
   const unitCost = stockUnitCost(record, config, inbound?.unit_cost);
@@ -5091,10 +5291,7 @@ export function StockOverview({
                       stockPlaceLabel(row.location),
                       data.contacts.find((c) => c.id === row.supplier_id)?.name,
                       inbound?.cost_paid
-                        ? `Pagado · ${
-                            actorName(data.partners, inbound.paid_partner_id) ||
-                            'Sin socio'
-                          }`
+                        ? `Pagado · ${loadPayersLabel(data, inbound)}`
                         : inbound
                           ? COST_PENDING
                           : '',
@@ -5298,6 +5495,15 @@ export function StockForm({
     record,
     configured ? config : cabezadaConfig || {},
   );
+  // Pagos al proveedor cargados a mano que cubren esta carga (una compra
+  // puede pagarse entre varios socios y repartirse en varias cargas).
+  const coveringPayments = movement
+    ? (data.entries || []).filter(
+        (entry) =>
+          entry.concept === 'pago_proveedor' &&
+          (entry.stock_movement_ids || []).includes(movement.id),
+      )
+    : [];
   return (
     <form
       onSubmit={async (e) => {
@@ -5461,7 +5667,24 @@ export function StockForm({
             ]}
           />
         </Field>
-        {inbound ? (
+        {inbound && coveringPayments.length ? (
+          <div className="field" style={{ gridColumn: '1 / -1' }}>
+            <span>Pago al proveedor</span>
+            <p className="stock-covered">
+              {coveringPayments
+                .map(
+                  (entry) =>
+                    `${actorName(data.partners, entry.partner_id) || 'Sin socio'} ${formatMoney(entry.amount, entry.currency || data.currency)}`,
+                )
+                .join(' · ')}
+            </p>
+            <small className="hint">
+              Esta carga está cubierta por{' '}
+              {coveringPayments.length === 1 ? 'ese pago' : 'esos pagos'} al
+              proveedor. Se editan desde Estado de cuenta → Movimientos.
+            </small>
+          </div>
+        ) : inbound ? (
           <Field label="Quién pagó el costo al proveedor">
             <Pick
               label="Quién pagó el costo al proveedor"
@@ -5475,12 +5698,11 @@ export function StockForm({
                 })),
               ]}
             />
-            {paidPartner ? (
-              <small className="hint">
-                Se registra un movimiento de pago a proveedor por el costo, a
-                nombre de quien pagó.
-              </small>
-            ) : null}
+            <small className="hint">
+              {paidPartner
+                ? 'Se registra un pago a proveedor por el costo de esta carga, a nombre de quien pagó.'
+                : 'Si la compra la pagaron entre varios socios o cubre varias cargas, cargá los pagos desde Estado de cuenta → Movimientos y elegí las cargas que pagan.'}
+            </small>
           </Field>
         ) : null}
         {inbound ? (
@@ -5561,10 +5783,7 @@ export function StockForm({
                       data.contacts.find((c) => c.id === m.supplier_id)?.name,
                       m.quantity > 0 && !m.order_id
                         ? m.cost_paid
-                          ? `Pagado · ${
-                              actorName(data.partners, m.paid_partner_id) ||
-                              'Sin socio'
-                            }`
+                          ? `Pagado · ${loadPayersLabel(data, m)}`
                           : COST_PENDING
                         : '',
                     ])}

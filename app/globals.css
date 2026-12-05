@@ -5096,3 +5096,25 @@ button.order-stock-pick strong,
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Pagos al proveedor: en la carga de stock y en el historial del producto. */
+.stock-covered {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f1f5f2;
+  font-weight: 600;
+}
+.history-subhead {
+  margin: 18px 0 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #4d5f55;
+}
+.history-line strong small {
+  display: block;
+  font-size: 11px;
+  font-weight: 500;
+  color: #758579;
+  text-align: right;
+}

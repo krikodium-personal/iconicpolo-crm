@@ -922,10 +922,49 @@ test('stock-linked supplier payments are not counted as make-to-order recovery',
       created_at: '',
     },
   ];
+  // El costo se recupera una sola vez, para quien pagó la carga según su
+  // pago registrado (no se suma además como producción a medida).
   assert.deepEqual(
     [...orderCostAttributionByPartner(sale, movements, entries, 'USD')],
-    [['ivan', 20_000]],
+    [['pablo', 20_000]],
   );
+});
+
+test('a stock load paid by several partners recovers cost by what each paid', () => {
+  const sale = {
+    ...order('o-split', '2026-04-01', 30_000, 1_254, 'entregado', 'ivan', ''),
+    items: [
+      line('o-split', 'i1', 1_254, {
+        options: [],
+        attributes: {},
+        from_stock: true,
+        stock_load_id: 'load-caps',
+      }),
+    ],
+  };
+  const movements = [
+    { id: 'load-caps', product_id: 'caps', quantity: 20, cost_paid: 1, paid_partner_id: 'ivan' },
+  ];
+  const pay = (id: string, partner: string, usd: number) => ({
+    id,
+    concept: 'pago_proveedor' as const,
+    detail: 'Gorras',
+    partner_id: partner,
+    order_id: '',
+    stock_movement_id: '',
+    stock_movement_ids: ['load-caps', 'load-other'],
+    amount: usd * 1555,
+    currency: 'ARS' as const,
+    amount_ars: usd * 1555,
+    amount_usd: usd,
+    date: '2026-04-01',
+    created_at: '',
+  });
+  const entries = [pay('p1', 'kriko', 9_435), pay('p2', 'ivan', 9_375)];
+  const result = orderCostAttributionByPartner(sale, movements, entries, 'USD');
+  assert.equal(result.get('kriko'), 629);
+  assert.equal(result.get('ivan'), 625);
+  assert.equal((result.get('kriko') || 0) + (result.get('ivan') || 0), 1_254);
 });
 
 test('unpaid stock load does not recover that cost portion', () => {

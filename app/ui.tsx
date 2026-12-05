@@ -385,8 +385,9 @@ export type StockLoadChoice = {
 };
 
 /**
- * Cargas de stock (ingresos) del proveedor que un pago manual puede cubrir:
- * las que no están tomadas por otro pago manual. Más nuevas primero.
+ * Cargas de stock (ingresos) del proveedor que un pago manual puede cubrir.
+ * Una carga puede tener varios pagos (socios que pagaron partes de la misma
+ * compra); las que ya tienen otro se marcan. Más nuevas primero.
  */
 export function stockLoadChoices(
   movements: Movement[],
@@ -406,7 +407,6 @@ export function stockLoadChoices(
       (movement) =>
         movement.quantity > 0 &&
         !movement.order_id &&
-        !taken.has(movement.id) &&
         (!supplierId || movement.supplier_id === supplierId),
     )
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
@@ -419,7 +419,7 @@ export function stockLoadChoices(
         {
           id: movement.id,
           label: config ? `${product.name} · ${config}` : product.name,
-          detail: `${movement.quantity} ud. · ${formatDate(movement.created_at.slice(0, 10))}`,
+          detail: `${movement.quantity} ud. · ${formatDate(movement.created_at.slice(0, 10))}${taken.has(movement.id) ? ' · ya tiene otro pago' : ''}`,
           cost: unit * movement.quantity,
         },
       ];

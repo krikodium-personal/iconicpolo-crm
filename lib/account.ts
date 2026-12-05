@@ -930,7 +930,51 @@ type RecoveryEntry = Pick<
   | 'currency'
   | 'amount_ars'
   | 'amount_usd'
->;
+> &
+  Partial<Pick<AccountEntry, 'stock_movement_ids'>>;
+
+/**
+ * Cuánto puso cada socio en una carga de stock: los pagos a proveedor que la
+ * cubren (el automático de la carga o pagos manuales asociados). Sirve de
+ * peso para repartir el costo cuando esas unidades se venden.
+ */
+export function loadPayerWeights(
+  loadId: string,
+  entries: RecoveryEntry[] = [],
+  currency?: string,
+) {
+  const weights = new Map<string, number>();
+  for (const entry of entries) {
+    if (entry.concept !== 'pago_proveedor' || !entry.partner_id) continue;
+    if (
+      entry.stock_movement_id !== loadId &&
+      !(entry.stock_movement_ids || []).includes(loadId)
+    )
+      continue;
+    const amount = amountIn(entry, currency);
+    if (amount <= 0) continue;
+    weights.set(entry.partner_id, (weights.get(entry.partner_id) || 0) + amount);
+  }
+  return weights;
+}
+
+/** Parte `amount` según los pesos, sin perder centavos. */
+function splitByWeights(amount: number, weights: Map<string, number>) {
+  const total = [...weights.values()].reduce((sum, value) => sum + value, 0);
+  const parts = new Map<string, number>();
+  if (total <= 0) return parts;
+  const ids = [...weights.keys()];
+  let assigned = 0;
+  ids.forEach((id, index) => {
+    const part =
+      index === ids.length - 1
+        ? amount - assigned
+        : Math.round((amount * weights.get(id)!) / total);
+    assigned += part;
+    parts.set(id, part);
+  });
+  return parts;
+}
 
 /** Pagos a proveedor del pedido (producción a medida), no los de cargas de stock. */
 export function orderProductionPayments(
@@ -948,7 +992,8 @@ export function orderProductionPayments(
 /**
  * Parte el costo del pedido entre socios según quién financió cada
  * producción:
- * - stock → `paid_partner_id` del ingreso
+ * - stock → los socios que pagaron la carga, en proporción a lo que puso cada
+ *   uno (si no hay pagos registrados, `paid_partner_id` del ingreso)
  * - a medida → pagos a proveedor asociados al pedido; si no hay, legado
  *   `item.selections.cost_partner_id` / `order.cost_partner_id`
  */
@@ -999,7 +1044,13 @@ export function orderCostAttributionByPartner(
       const amount = share + (remainder > 0 ? 1 : 0);
       if (remainder > 0) remainder -= 1;
       const load = byId.get(loadId);
-      if (load?.cost_paid && load.paid_partner_id) {
+      if (!load?.cost_paid) continue;
+      // Varios socios pueden haber pagado la carga: cada uno recupera su parte.
+      const weights = loadPayerWeights(loadId, entries, boardCurrency);
+      if (weights.size) {
+        for (const [partnerId, part] of splitByWeights(amount, weights))
+          add(partnerId, part);
+      } else if (load.paid_partner_id) {
         add(load.paid_partner_id, amount);
       }
     }

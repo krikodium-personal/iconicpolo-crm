@@ -10,6 +10,9 @@ import {
   listPercentForMode,
   discounted,
   itemBaseUnitPrice,
+  usdFromArs,
+  arsFromUsd,
+  formatMoney,
 } from './money';
 import {
   ORDER_STATUSES,
@@ -168,18 +171,43 @@ async function supplierIdForOrderItem(
     throw new Error('Completá los datos del proveedor nuevo.');
   return requireSupplier(input.supplier_id, keep);
 }
-/** For inbound stock: whether cost was paid to supplier, and by which partner. */
+/** Socio que pagó parte (o todo) del costo de una carga. */
+type StockPayer = { partnerId: string; amount: number | null };
+/**
+ * For inbound stock: whether cost was paid to supplier, and by which partners.
+ * `payers` reparte el pago entre socios por monto (en la moneda del pago); con
+ * un solo socio el monto puede venir vacío y es el costo total.
+ */
 async function stockCostPayment(b: Record<string, unknown>, inbound: boolean) {
-  if (!inbound) return { costPaid: 0, paidPartnerId: '' };
+  const none = { costPaid: 0, paidPartnerId: '', payers: [] as StockPayer[] };
+  if (!inbound) return none;
   const costPaid = b.cost_paid === true || b.cost_paid === 1 || b.cost_paid === '1';
-  if (!costPaid) return { costPaid: 0, paidPartnerId: '' };
-  const partnerId = str(b.paid_partner_id, 'Socio que pagó el costo', true);
-  const partner = await stmt(
-    'SELECT id FROM partners WHERE id=? AND archived=0',
-    partnerId,
-  ).first();
-  if (!partner) throw new Error('Elegí un socio activo que pagó el costo.');
-  return { costPaid: 1, paidPartnerId: partnerId };
+  if (!costPaid) return none;
+  const raw = Array.isArray(b.payers) && b.payers.length
+    ? list(b.payers, 10).map((value) => {
+        const row = obj(value);
+        return {
+          partnerId: str(row.partner_id, 'Socio que pagó el costo', true),
+          amount:
+            row.amount === null || row.amount === undefined || row.amount === ''
+              ? null
+              : integer(row.amount, 'Monto que pagó'),
+        };
+      })
+    : [{ partnerId: str(b.paid_partner_id, 'Socio que pagó el costo', true), amount: null }];
+  if (new Set(raw.map((payer) => payer.partnerId)).size !== raw.length)
+    throw new Error('Cada socio va una sola vez en el reparto del pago.');
+  if (raw.length > 1 && raw.some((payer) => !payer.amount))
+    throw new Error('Con varios socios, poné cuánto pagó cada uno.');
+  for (const payer of raw) {
+    const partner = await stmt(
+      'SELECT id FROM partners WHERE id=? AND archived=0',
+      payer.partnerId,
+    ).first();
+    if (!partner) throw new Error('Elegí socios activos para el pago del costo.');
+  }
+  const main = [...raw].sort((a, b) => (b.amount || 0) - (a.amount || 0))[0];
+  return { costPaid: 1, paidPartnerId: main.partnerId, payers: raw };
 }
 /** Special unit cost of an inbound load; 0 means the list cost. */
 function specialUnitCost(b: Record<string, unknown>, inbound: boolean) {
@@ -221,7 +249,11 @@ function jsonValue(raw: unknown): unknown {
     return {};
   }
 }
-/** Replaces the supplier payment entry tied to an inbound stock load. */
+/**
+ * Replaces the supplier payment entries tied to an inbound stock load: one per
+ * socio que pagó, por su monto. Si el producto se cargó en pesos, los pagos
+ * van en pesos con el tipo de cambio del producto.
+ */
 async function stockPaymentEntry(load: {
   movementId: string;
   product: Product;
@@ -229,7 +261,7 @@ async function stockPaymentEntry(load: {
   unitCost: number;
   /** Configuración de la carga: suma el costo de sus extras (p. ej. premium). */
   configJson: string;
-  paidPartnerId: string;
+  payers: StockPayer[];
   supplierId: string;
   createdBy: string;
   createdAt: string;
@@ -256,37 +288,71 @@ async function stockPaymentEntry(load: {
     config,
     load.unitCost,
   ).cost;
-  const amount = load.quantity * (unitCost || 0);
-  if (!load.paidPartnerId || load.quantity <= 0 || amount <= 0)
+  const total = load.quantity * (unitCost || 0);
+  if (!load.payers.length || load.quantity <= 0 || total <= 0)
     return statements;
   const settings = await stmt(
     'SELECT currency FROM settings WHERE id=1',
   ).first<{ currency: string }>();
-  const currency = settings?.currency === 'ARS' ? 'ARS' : 'USD';
+  const base = settings?.currency === 'ARS' ? 'ARS' : 'USD';
+  const raw = load.product as Product & {
+    money_currency?: string;
+    fx_rate?: number;
+    cost_original?: number;
+  };
+  // Producto cargado en la otra moneda: el pago va en esa moneda.
+  const other =
+    raw.money_currency && raw.money_currency !== base && raw.fx_rate
+      ? { currency: raw.money_currency, rate: Number(raw.fx_rate) }
+      : null;
+  const totalPaid = other
+    ? !load.unitCost && raw.cost_original && !configuredKindOf(load.product)
+      ? load.quantity * Number(raw.cost_original)
+      : base === 'USD'
+        ? arsFromUsd(total, other.rate)
+        : usdFromArs(total, other.rate)
+    : total;
+  const payers = load.payers.map((payer) => ({
+    partnerId: payer.partnerId,
+    amount: payer.amount ?? totalPaid,
+  }));
+  const sum = payers.reduce((acc, payer) => acc + payer.amount, 0);
+  if (sum !== totalPaid)
+    throw new Error(
+      `Lo que pagó cada socio tiene que sumar el costo de la carga (${formatMoney(totalPaid, other?.currency || base)}).`,
+    );
+  const currency = other?.currency || base;
   const unit = isProductUnit(load.product.unit) ? load.product.unit : 'unidad';
-  statements.push(
-    stmt(
-      'INSERT INTO account_entries(id,concept,detail,partner_id,supplier_id,order_id,stock_movement_id,receipt,amount,currency,fx_rate,amount_ars,amount_usd,date,created_at,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      crypto.randomUUID(),
-      'pago_proveedor',
-      `${load.product.name} · ${quantityLabel(load.quantity, unit)}`.slice(0, 160),
-      load.paidPartnerId,
-      load.supplierId,
-      '',
-      load.movementId,
-      '',
-      amount,
-      currency,
-      0,
-      currency === 'ARS' ? amount : 0,
-      currency === 'USD' ? amount : 0,
-      new Date(load.createdAt).toLocaleDateString('en-CA', {
-        timeZone: 'America/Argentina/Buenos_Aires',
-      }),
-      new Date().toISOString(),
-      load.createdBy,
-    ),
-  );
+  const date = new Date(load.createdAt).toLocaleDateString('en-CA', {
+    timeZone: 'America/Argentina/Buenos_Aires',
+  });
+  for (const payer of payers) {
+    if (payer.amount <= 0) continue;
+    const fx = other
+      ? fxAmounts(currency, payer.amount, other.rate)
+      : null;
+    statements.push(
+      stmt(
+        'INSERT INTO account_entries(id,concept,detail,partner_id,supplier_id,order_id,stock_movement_id,receipt,amount,currency,fx_rate,amount_ars,amount_usd,date,created_at,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        crypto.randomUUID(),
+        'pago_proveedor',
+        `${load.product.name} · ${quantityLabel(load.quantity, unit)}`.slice(0, 160),
+        payer.partnerId,
+        load.supplierId,
+        '',
+        load.movementId,
+        '',
+        payer.amount,
+        currency,
+        other ? other.rate : 0,
+        fx ? fx.ars : currency === 'ARS' ? payer.amount : 0,
+        fx ? fx.usd : currency === 'USD' ? payer.amount : 0,
+        date,
+        new Date().toISOString(),
+        load.createdBy,
+      ),
+    );
+  }
   return statements;
 }
 /** Optional supplier: empty string allowed. */
@@ -353,6 +419,23 @@ export async function ensurePriceLists() {
     "list_prices text NOT NULL DEFAULT '{}'",
   );
   if (productAlter) await productAlter.run();
+  // Moneda en que se cargaron costo y precio. cost/price quedan siempre en la
+  // moneda del CRM; si se cargó en la otra, se guarda el original y el tipo de
+  // cambio con que se convirtió (fijo desde ese momento).
+  for (const [column, ddl] of [
+    ['money_currency', "money_currency text NOT NULL DEFAULT ''"],
+    ['fx_rate', 'fx_rate integer NOT NULL DEFAULT 0'],
+    ['cost_original', 'cost_original integer NOT NULL DEFAULT 0'],
+    ['price_original', 'price_original integer NOT NULL DEFAULT 0'],
+  ] as const) {
+    const alter = await addColumn(
+      'products',
+      await columnNames('products'),
+      column,
+      ddl,
+    );
+    if (alter) await alter.run();
+  }
   const orderNames = await columnNames('orders');
   const orderAlter = await addColumn(
     'orders',
@@ -1629,6 +1712,48 @@ export async function contact(b: Record<string, unknown>) {
     ).run();
   return { id };
 }
+/**
+ * Costo y precio del producto en la moneda del CRM. Si vinieron en la otra
+ * moneda (toggle ARS/USD), se convierten con el tipo de cambio que se cargó y
+ * se guarda el original.
+ */
+async function productMoney(b: Record<string, unknown>) {
+  const base =
+    (
+      await stmt('SELECT currency FROM settings WHERE id=1').first<{
+        currency: string;
+      }>()
+    )?.currency === 'ARS'
+      ? 'ARS'
+      : 'USD';
+  const currency =
+    b.money_currency === 'ARS' || b.money_currency === 'USD'
+      ? b.money_currency
+      : base;
+  const costIn = integer(b.cost, 'Costo');
+  const priceIn = integer(b.price, 'Precio');
+  if (currency === base)
+    return {
+      cost: costIn,
+      price: priceIn,
+      currency: '',
+      fxRate: 0,
+      costOriginal: 0,
+      priceOriginal: 0,
+    };
+  const fxRate = integer(b.fx_rate, 'Tipo de cambio');
+  if (!fxRate) throw new Error('Tipo de cambio: debe ser mayor a cero.');
+  const convert = (amount: number) =>
+    base === 'USD' ? usdFromArs(amount, fxRate) : arsFromUsd(amount, fxRate);
+  return {
+    cost: convert(costIn),
+    price: convert(priceIn),
+    currency,
+    fxRate,
+    costOriginal: costIn,
+    priceOriginal: priceIn,
+  };
+}
 export async function product(
   b: Record<string, unknown>,
   actor?: { id: string },
@@ -1659,8 +1784,9 @@ export async function product(
   if (new Set(options.map((o) => o.id)).size !== options.length)
     throw new Error('Opciones duplicadas.');
   const photos = list(b.photos, 10).map(photo);
-  const price = integer(b.price, 'Precio');
   await ensurePriceLists();
+  const money = await productMoney(b);
+  const price = money.price;
   const activeLists = (
     await stmt(
       'SELECT id, discount FROM price_lists WHERE archived=0',
@@ -1718,7 +1844,7 @@ export async function product(
     'F&F',
     10000,
   );
-  const cost = integer(b.cost, 'Costo');
+  const cost = money.cost;
   const productAttributes = attributes(b.attributes);
   if (cost > 0 && productAttributes.Costo === 'Pendiente de definir')
     delete productAttributes.Costo;
@@ -1782,10 +1908,14 @@ export async function product(
     pricingJson,
     kind,
     JSON.stringify(listPrices),
+    money.currency,
+    money.fxRate,
+    money.costOriginal,
+    money.priceOriginal,
   ];
   if (b.id) {
     const result = await stmt(
-      'UPDATE products SET name=?,sku=?,category=?,supplier_id=?,cost=?,price=?,ff_discount=?,ff_price=?,promo_kind=?,promo_value=?,photos=?,options=?,attributes=?,pricing=?,kind=?,list_prices=?,unit=COALESCE(?,unit),version=? WHERE id=? AND archived=0',
+      'UPDATE products SET name=?,sku=?,category=?,supplier_id=?,cost=?,price=?,ff_discount=?,ff_price=?,promo_kind=?,promo_value=?,photos=?,options=?,attributes=?,pricing=?,kind=?,list_prices=?,money_currency=?,fx_rate=?,cost_original=?,price_original=?,unit=COALESCE(?,unit),version=? WHERE id=? AND archived=0',
       ...values,
       unit,
       integer(b.version, 'Versión') + 1,
@@ -1795,7 +1925,7 @@ export async function product(
   } else {
     if (!actor?.id) throw new Error('Tenés que ingresar.');
     await stmt(
-      'INSERT INTO products(name,sku,category,supplier_id,cost,price,ff_discount,ff_price,promo_kind,promo_value,photos,options,attributes,pricing,kind,list_prices,unit,id,created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      'INSERT INTO products(name,sku,category,supplier_id,cost,price,ff_discount,ff_price,promo_kind,promo_value,photos,options,attributes,pricing,kind,list_prices,money_currency,fx_rate,cost_original,price_original,unit,id,created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
       ...values,
       unit || 'unidad',
       id,
@@ -2695,7 +2825,7 @@ export async function mutate(
             quantity: q,
             unitCost,
             configJson,
-            paidPartnerId: payment.paidPartnerId,
+            payers: payment.payers,
             supplierId: supplier,
             createdBy: actor.id,
             createdAt,
@@ -2826,7 +2956,7 @@ export async function mutate(
         unitCost,
         configJson,
         // Con un pago manual que la cubre, no se crea el automático.
-        paidPartnerId: !manual && payment.costPaid ? payment.paidPartnerId : '',
+        payers: !manual && payment.costPaid ? payment.payers : [],
         supplierId: supplier,
         createdBy: typeof current.created_by === 'string' ? current.created_by : actor.id,
         createdAt: typeof current.created_at === 'string' ? current.created_at : new Date().toISOString(),
@@ -3314,9 +3444,8 @@ export async function mutate(
           ).first<{ id: string; quantity: number; order_id: string | null }>();
           if (!load || load.quantity <= 0 || load.order_id)
             throw new Error('Alguna de las cargas de stock elegidas no está disponible.');
-          const other = await manualStockPayment(loadId, existing?.id || '');
-          if (other)
-            throw new Error('Alguna de las cargas elegidas ya está asociada a otro pago.');
+          // Varios pagos pueden cubrir la misma carga (socios que pagaron
+          // partes de la misma compra): el costo se reparte por lo que puso cada uno.
         }
       }
       const previousIds = existing
@@ -3324,7 +3453,12 @@ export async function mutate(
             (existing as { stock_movement_ids?: unknown }).stock_movement_ids,
           )
         : [];
-      const released = previousIds.filter((id) => !stockIds.includes(id));
+      // Las que se sacan de este pago quedan sin pagar sólo si ningún otro
+      // pago las cubre.
+      const released: string[] = [];
+      for (const id of previousIds.filter((id) => !stockIds.includes(id))) {
+        if (!(await manualStockPayment(id, existing?.id || ''))) released.push(id);
+      }
       const stockLinks = (entryId: string) =>
         stockIds.length || released.length
           ? [
@@ -3634,21 +3768,26 @@ export async function mutate(
         throw new Error(
           'No se puede borrar: hay pedidos que reservan esta unidad.',
         );
-      // El pago manual que la cubría queda, sin esta carga.
-      const manual = await manualStockPayment(movement.id);
-      const unlink = manual
-        ? [
-            stmt(
-              'UPDATE account_entries SET stock_movement_ids=? WHERE id=?',
-              JSON.stringify(
-                parseOrderItemIds(manual.stock_movement_ids).filter(
-                  (id) => id !== movement.id,
-                ),
-              ),
-              manual.id,
+      // Los pagos manuales que la cubrían quedan, sin esta carga.
+      const covering = (
+        await stmt(
+          'SELECT id, stock_movement_ids FROM account_entries WHERE stock_movement_ids LIKE ?',
+          `%"${movement.id}"%`,
+        ).all<{ id: string; stock_movement_ids: string }>()
+      ).results.filter((row) =>
+        parseOrderItemIds(row.stock_movement_ids).includes(movement.id),
+      );
+      const unlink = covering.map((row) =>
+        stmt(
+          'UPDATE account_entries SET stock_movement_ids=? WHERE id=?',
+          JSON.stringify(
+            parseOrderItemIds(row.stock_movement_ids).filter(
+              (id) => id !== movement.id,
             ),
-          ]
-        : [];
+          ),
+          row.id,
+        ),
+      );
       const d = db();
       const r = await d.batch([
         ...unlink,
