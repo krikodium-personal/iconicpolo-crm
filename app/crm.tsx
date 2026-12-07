@@ -80,6 +80,7 @@ import {
 } from '@/components/ui/empty';
 import { AuthSkeleton, ModuleSkeleton } from './screen-skeletons';
 import { CrmLink } from './crm-nav';
+import { NotificationsBell } from './notifications';
 import { TasksBoard } from './tasks';
 import {
   ContactForm,
@@ -1668,6 +1669,17 @@ export default function CRM({
             </CrmLink>
             <SidebarTrigger />
             <div className="topbar-end">
+              {user ? (
+                <NotificationsBell
+                  userId={user.id}
+                  onRemoteChange={() => void refresh().catch(() => undefined)}
+                  onOpenOrder={(orderId) => {
+                    const order = data?.orders.find((o) => o.id === orderId);
+                    if (order) P({ type: 'order', record: order });
+                    return !!order;
+                  }}
+                />
+              ) : null}
               <button
                 className="icon-button topbar-settings"
                 aria-label="Configuración"

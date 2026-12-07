@@ -1,6 +1,7 @@
 import { allData, mutate, obj } from '@/lib/server';
 import { seed } from '@/lib/seed';
 import { readUser, unauthorized } from '@/lib/auth';
+import { activityBefore, recordActivity } from '@/lib/activity';
 export async function GET(request: Request) {
   const user = await readUser(request);
   if (!user) return unauthorized();
@@ -30,10 +31,11 @@ export async function POST(request: Request) {
     const text = await request.text();
     if (text.length > 200000) throw new Error('Solicitud demasiado grande.');
     const body = obj(JSON.parse(text));
-    const result =
-      body.action === 'initialize'
-        ? await seed(body.demo === true)
-        : await mutate(body, user);
+    if (body.action === 'initialize')
+      return Response.json(await seed(body.demo === true));
+    const before = await activityBefore(body);
+    const result = await mutate(body, user);
+    await recordActivity(user, body, result, before);
     return Response.json(result);
   } catch (error) {
     console.error('[api/crm POST]', error);

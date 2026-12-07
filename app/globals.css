@@ -183,8 +183,10 @@ button:focus-visible {
   background: rgb(255 255 255 / 0.12);
   color: #fff;
 }
-.topbar-settings,
-.topbar-logout {
+/* Sólo en celular, donde no está el menú lateral. Con `.topbar` delante
+   para ganarle a `.icon-button`, que se declara más abajo. */
+.topbar .topbar-settings,
+.topbar .topbar-logout {
   display: none;
 }
 .mobile-tabbar {
@@ -3302,8 +3304,8 @@ fieldset:disabled textarea {
   .topbar [data-slot='sidebar-trigger'] {
     display: none;
   }
-  .topbar-settings,
-  .topbar-logout {
+  .topbar .topbar-settings,
+  .topbar .topbar-logout {
     display: inline-flex;
   }
   .topbar-logo {
@@ -5255,3 +5257,35 @@ button.order-stock-pick strong,
   background: rgba(212, 175, 55, 0.16); color: #7a6418;
 }
 .voucher-list[hidden] { display: none; }
+
+/* Notificaciones del encabezado */
+.notifications { position: relative; display: flex; }
+.notifications-bell { position: relative; }
+.notifications-count {
+  position: absolute; top: 2px; right: 1px; min-width: 16px; height: 16px; padding: 0 4px;
+  border-radius: 999px; background: #dc2626; color: #fff; font-size: 10px; font-weight: 700;
+  line-height: 16px; text-align: center; pointer-events: none;
+}
+.notifications-panel {
+  position: absolute; top: calc(100% + 10px); right: -8px; z-index: 60;
+  width: min(380px, calc(100vw - 24px)); max-height: min(70vh, 520px); overflow: auto;
+  background: #fff; color: #17292b; border: 1px solid #dde5e3; border-radius: 12px;
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.18);
+}
+.notifications-head {
+  position: sticky; top: 0; background: #fff; padding: 14px 16px 10px;
+  font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #5d6f6c;
+  border-bottom: 1px solid #edf1f0;
+}
+.notifications-panel ul { list-style: none; margin: 0; padding: 4px 0; }
+.notifications-panel li button {
+  display: grid; gap: 3px; width: 100%; padding: 10px 16px; border: 0; background: none;
+  text-align: left; font: inherit; font-size: 14px; color: inherit; cursor: pointer;
+}
+.notifications-panel li button:hover { background: #f4f7f6; }
+.notifications-panel li.unread button { background: #eef6f3; box-shadow: inset 3px 0 0 #1f4d44; }
+.notifications-panel time { font-size: 12px; color: #6b7c79; }
+.notifications-empty { margin: 0; padding: 18px 16px; font-size: 14px; color: #6b7c79; }
+@media (max-width: 767px) {
+  .notifications-panel { position: fixed; top: calc(56px + env(safe-area-inset-top)); right: 12px; left: 12px; width: auto; }
+}
