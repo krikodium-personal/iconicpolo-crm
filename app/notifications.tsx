@@ -19,6 +19,66 @@ function seenKey(userId: string) {
   return `iconic:avisos-vistos:${userId}`;
 }
 
+/**
+ * Con novedades, el favicon lleva un círculo rojo arriba a la derecha del
+ * isologo. Se dibuja una vez sobre el ícono de 192 px y se reemplazan todos
+ * los `<link rel="icon">`; sin novedades vuelven los originales.
+ */
+let conPunto: Promise<string> | null = null;
+function faviconConPunto() {
+  conPunto ??= new Promise<string>((listo, falla) => {
+    const img = new Image();
+    img.onload = () => {
+      const size = 64;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(img, 0, 0, size, size);
+      const r = size * 0.2;
+      ctx.beginPath();
+      ctx.arc(size - r - 1, r + 1, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#dc2626';
+      ctx.fill();
+      ctx.lineWidth = size * 0.05;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      listo(canvas.toDataURL('image/png'));
+    };
+    img.onerror = falla;
+    img.src = '/icons/icon-192.png';
+  }).catch((error) => {
+    conPunto = null;
+    throw error;
+  });
+  return conPunto;
+}
+
+let turno = 0;
+async function marcarFavicon(activo: boolean) {
+  const mio = ++turno;
+  const links = [...document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]')];
+  for (const link of links) link.dataset.original ??= link.getAttribute('href') || '';
+  if (!activo) {
+    for (const link of links) {
+      link.href = link.dataset.original || link.href;
+      link.type = link.dataset.originalType ?? link.type;
+    }
+    return;
+  }
+  try {
+    const url = await faviconConPunto();
+    if (mio !== turno) return;
+    for (const link of links) {
+      link.dataset.originalType ??= link.type;
+      link.type = 'image/png';
+      link.href = url;
+    }
+  } catch {
+    /* Sin el ícono base queda el favicon de siempre. */
+  }
+}
+
 function ago(iso: string, now: number) {
   const minutes = Math.floor((now - new Date(iso).getTime()) / 60000);
   if (minutes < 1) return 'recién';
@@ -110,6 +170,10 @@ export function NotificationsBell({
   }, [open]);
 
   const unread = items.filter((item) => item.created_at > seen).length;
+
+  useEffect(() => {
+    void marcarFavicon(unread > 0);
+  }, [unread]);
 
   function toggle() {
     const next = !open;
