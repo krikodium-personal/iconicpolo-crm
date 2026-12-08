@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useRef,
+  useMemo,
   useState,
   type ReactNode,
 } from 'react';
@@ -81,6 +82,13 @@ import {
 import { AuthSkeleton, ModuleSkeleton } from './screen-skeletons';
 import { CrmLink } from './crm-nav';
 import { NotificationsBell } from './notifications';
+import { ClientFilters } from './client-filters';
+import {
+  EMPTY_CLIENT_FILTER,
+  matchesClientFilter,
+  purchasesByCustomer,
+  type ClientFilter,
+} from '@/lib/client-filter';
 import { TasksBoard } from './tasks';
 import {
   ContactForm,
@@ -840,6 +848,7 @@ export default function CRM({
     [query, Q] = useState(''),
     [filter, F] = useState(initialFilter),
     [archived, A] = useState(false),
+    [clientFilter, setClientFilter] = useState<ClientFilter>(EMPTY_CLIENT_FILTER),
     [deletedList, setDeletedList] = useState(false),
     [confirm, C] = useState<Archived | null>(null),
     [remove, setRemove] = useState<
@@ -1223,13 +1232,20 @@ export default function CRM({
   }
   const customer = (id: string) =>
     data?.contacts.find((c) => c.id === id)?.name || 'Cliente';
+  const purchases = useMemo(
+    () => (data && module === 'clientes' ? purchasesByCustomer(data) : new Map()),
+    [data, module],
+  );
+  const todayBA = todayInBuenosAires();
   const contacts =
     data?.contacts.filter(
       (c) =>
         c.kind === (module === 'proveedores' ? 'supplier' : 'customer') &&
         !c.deleted &&
         !!c.archived === archived &&
-        search(c.name, c.contact, c.email, c.phone),
+        search(c.name, c.contact, c.email, c.phone, c.club, c.country) &&
+        (module !== 'clientes' ||
+          matchesClientFilter(c, clientFilter, purchases, todayBA)),
     ) || [];
   const products =
     data?.products.filter(
@@ -1936,6 +1952,17 @@ export default function CRM({
                     <Archive size={16} />
                     {archived && !deletedList ? 'Ver activos' : 'Archivados'}
                   </button>
+                  {module === 'clientes' && data ? (
+                    <ClientFilters
+                      value={clientFilter}
+                      onChange={setClientFilter}
+                      customers={data.contacts.filter(
+                        (c) => c.kind === 'customer' && !c.deleted,
+                      )}
+                      categories={data.categories}
+                      resultCount={contacts.length}
+                    />
+                  ) : null}
                   {module === 'pedidos' ? (
                     <button
                       className={`secondary ${deletedList ? 'selected' : ''}`}
