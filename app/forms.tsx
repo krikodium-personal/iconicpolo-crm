@@ -114,6 +114,7 @@ import {
   type CabezadaConfig,
 } from '@/lib/cabezada';
 import { Configurator } from './configure-form';
+import { CASCO_TALLES } from '@/lib/casco-catalog';
 import { loadDate, OrderProductPicker } from './order-product-picker';
 import {
   Field,
@@ -3387,9 +3388,16 @@ export function OrderForm({
     }
     const configured = configuredKindOf(p);
     if (configured) {
+      // El talle del casco no cambia el precio: sin talle se cotiza igual y
+      // el talle se exige recién al guardar.
+      const raw = i.config || defaultConfig(configured);
+      const sinTalle =
+        configured === 'casco' &&
+        (raw as { version?: unknown }).version === 2 &&
+        !(raw as { talle?: unknown }).talle;
       const config = parseConfig(
         configured,
-        i.config || defaultConfig(configured),
+        sinTalle ? { ...raw, talle: CASCO_TALLES[0] } : raw,
       );
       const extras = extraTotals(configured, config, p.pricing);
       if (i.snapshot) {
@@ -3409,11 +3417,9 @@ export function OrderForm({
         const cost = adjusted.unit_cost;
         return withSale(price, cost, {
           sku: p.sku,
-          available: stockForConfig(
-            data.movements,
-            p.id,
-            stockKey(configured, config),
-          ),
+          available: sinTalle
+            ? 0
+            : stockForConfig(data.movements, p.id, stockKey(configured, config)),
         });
       }
       const base = resolveListBasePrice(
@@ -3433,11 +3439,9 @@ export function OrderForm({
       const cost = p.cost + extras.cost;
       return withSale(price, cost, {
         sku: p.sku,
-        available: stockForConfig(
-          data.movements,
-          p.id,
-          stockKey(configured, config),
-        ),
+        available: sinTalle
+          ? 0
+          : stockForConfig(data.movements, p.id, stockKey(configured, config)),
       });
     }
     if (isCabezadaProduct(p) && !tryParseCabezadaConfig(i.config))

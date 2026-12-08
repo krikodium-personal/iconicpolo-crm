@@ -545,6 +545,33 @@ function CascoConfiguratorNew({
             }))}
           />
         </Field>
+        <Field label="Talle *">
+          <Pick
+            label="Talle"
+            value={
+              value.talle && typeof value.talle === 'object'
+                ? String(value.talle.cm)
+                : '__empty__'
+            }
+            onChange={(v) =>
+              set({
+                talle: v === '__empty__' ? '' : findCascoTalle(Number(v)) || '',
+              })
+            }
+            options={[
+              { value: '__empty__', label: 'Elegí el talle' },
+              ...CASCO_TALLES.map((talle) => ({
+                value: String(talle.cm),
+                label: talleLabel(talle),
+              })),
+            ]}
+          />
+          {!value.talle ? (
+            <p className="hint field-missing">
+              Falta el talle. El precio ya se calcula, pero hay que elegirlo para guardar.
+            </p>
+          ) : null}
+        </Field>
         <Field label="Material *">
           <Pick
             label="Material"
@@ -920,28 +947,6 @@ function CascoConfiguratorNew({
           />
         </>
       ) : null}
-      <Field label="Talle *" wide>
-        <Pick
-          label="Talle"
-          value={
-            value.talle && typeof value.talle === 'object'
-              ? String(value.talle.cm)
-              : '__empty__'
-          }
-          onChange={(v) =>
-            set({
-              talle: v === '__empty__' ? '' : findCascoTalle(Number(v)) || '',
-            })
-          }
-          options={[
-            { value: '__empty__', label: 'Elegí el talle' },
-            ...CASCO_TALLES.map((talle) => ({
-              value: String(talle.cm),
-              label: talleLabel(talle),
-            })),
-          ]}
-        />
-      </Field>
       {value.modelo === 'h1' ? (
       <Field label="Fit system">
         <Pick

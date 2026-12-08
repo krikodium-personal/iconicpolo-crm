@@ -5289,3 +5289,6 @@ button.order-stock-pick strong,
 @media (max-width: 767px) {
   .notifications-panel { position: fixed; top: calc(56px + env(safe-area-inset-top)); right: 12px; left: 12px; width: auto; }
 }
+
+/* Campo obligatorio que llegó vacío (ej. talle de una solicitud del sitio). */
+.hint.field-missing { color: #b45309; font-weight: 500; margin: 6px 0 0; }
