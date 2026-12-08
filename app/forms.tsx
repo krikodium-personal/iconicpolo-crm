@@ -148,6 +148,7 @@ import {
 import { buildFicha, buildFichaProductDetail } from '@/lib/ficha';
 import { productNameEn } from '@/lib/product-i18n';
 import type { OrderPrefill } from '@/lib/solicitud';
+import { appendSolicitudNotes } from '@/lib/solicitud-agregar';
 import { FichaView, CotizacionFichaView, buildCotizacionData } from './ficha';
 import { orderPricing } from '@/lib/order-pricing';
 import { whatsapp, whatsappGroup } from '@/lib/whatsapp';
@@ -3134,9 +3135,10 @@ export function OrderForm({
   onCancel?: () => void;
   onConfigDirtyChange?: (dirty: boolean) => void;
   /**
-   * Borrador traído de una solicitud del sitio. Sólo al crear: carga el
-   * cliente, las notas y la configuración del casco, y nada más. Los precios,
-   * la cantidad y lo que no se pudo traducir los completa el taller.
+   * Borrador traído de una solicitud del sitio. Al crear carga el cliente, las
+   * notas y la configuración del casco, y nada más: los precios, la cantidad y
+   * lo que no se pudo traducir los completa el taller. Con `record` ("Agregar a
+   * otro pedido") suma las piezas y las notas al pedido y no toca el cliente.
    */
   prefill?: OrderPrefill;
 }) {
@@ -3151,7 +3153,11 @@ export function OrderForm({
     paid: decimal(record?.paid || 0),
     paid_partner_id: record?.paid_partner_id || '',
     invoice: !!record?.invoice,
-    notes: record?.notes || prefill?.notes || '',
+    notes: record
+      ? prefill
+        ? appendSolicitudNotes(record.notes, prefill.notes)
+        : record.notes
+      : prefill?.notes || '',
     shipping_carrier: record?.shipping_carrier || '',
     shipping_amount: decimal(record?.shipping_amount || 0),
     price_list_id: record?.price_list_id || '',
@@ -3169,8 +3175,8 @@ export function OrderForm({
         }
       : { name: '', phone: '', email: '', address: '', country: '', club: '', notes: '' },
   );
-  const [items, I] = useState<DraftItem[]>(
-    record?.items.map((i) => {
+  const [items, I] = useState<DraftItem[]>(() => {
+    const existing: DraftItem[] | undefined = record?.items.map((i): DraftItem => {
       const product = data.products.find((p) => p.id === i.product_id);
       const kind = product ? configuredKindOf(product) : null;
       let config: ProductConfig | CabezadaConfig | undefined = i.selections
@@ -3212,7 +3218,15 @@ export function OrderForm({
         make_to_order: !!i.selections.make_to_order,
         snapshot: i,
       };
-    }) || prefillDraftItems(prefill, data),
+    });
+    if (!existing) return prefillDraftItems(prefill, data);
+    return record && prefill
+      ? [...existing, ...prefillDraftItems(prefill, data)]
+      : existing;
+  });
+  /** Piezas de la solicitud que entraron al formulario (al crear o al sumar). */
+  const [prefillLoaded] = useState(() =>
+    prefill ? prefillDraftItems(prefill, data).length : 0,
   );
   const [busy, B] = useState(false);
   const [error, E] = useState('');
@@ -3791,14 +3805,40 @@ export function OrderForm({
           </button>
         </div>
       )}
-      {prefill && !record ? (
+      {prefill ? (
         <div className="solicitud-aviso">
-          <strong>Pedido armado desde una solicitud del sitio.</strong>
-          <p>
-            Están cargados el cliente y la configuración. Faltan el precio, la
-            cantidad y lo que figure acá abajo. No se guarda nada hasta que
-            confirmes.
-          </p>
+          {record ? (
+            <>
+              <strong>
+                {prefillLoaded === 1
+                  ? 'Se agregó 1 pieza de una solicitud del sitio.'
+                  : `Se agregaron ${prefillLoaded} piezas de una solicitud del sitio.`}
+              </strong>
+              <p>
+                Están al final de la lista, con su configuración. Faltan el
+                precio y la cantidad; las notas de la solicitud se sumaron a las
+                del pedido. El cliente y el voucher del pedido no cambian. No se
+                guarda nada hasta que confirmes.
+              </p>
+              {prefill.customer_id &&
+              record.customer_id &&
+              prefill.customer_id !== record.customer_id ? (
+                <p className="pending-text">
+                  Ojo: la solicitud es de {prefill.customer.name || 'otro cliente'},
+                  que no es el cliente de este pedido.
+                </p>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <strong>Pedido armado desde una solicitud del sitio.</strong>
+              <p>
+                Están cargados el cliente y la configuración. Faltan el precio, la
+                cantidad y lo que figure acá abajo. No se guarda nada hasta que
+                confirmes.
+              </p>
+            </>
+          )}
           {prefill.avisos.length ? (
             <ul>
               {prefill.avisos.map((aviso) => (
@@ -3806,11 +3846,11 @@ export function OrderForm({
               ))}
             </ul>
           ) : null}
-          {prefill.items.length > items.length ? (
+          {prefill.items.length > prefillLoaded ? (
             <p className="pending-text">
-              {prefill.items.length - items.length === 1
+              {prefill.items.length - prefillLoaded === 1
                 ? 'Una pieza de la solicitud no se pudo cargar porque falta su plantilla en el catálogo. Agregala a mano.'
-                : `${prefill.items.length - items.length} piezas de la solicitud no se pudieron cargar porque faltan sus plantillas en el catálogo. Agregalas a mano.`}
+                : `${prefill.items.length - prefillLoaded} piezas de la solicitud no se pudieron cargar porque faltan sus plantillas en el catálogo. Agregalas a mano.`}
             </p>
           ) : null}
         </div>

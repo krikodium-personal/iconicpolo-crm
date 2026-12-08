@@ -15,6 +15,7 @@ export default function CrmApp(props: CrmRoute) {
           accountView={route.accountView}
           accountYear={route.accountYear}
           solicitud={route.solicitud}
+          agregar={route.agregar}
         />
       )}
     </CrmNavProvider>

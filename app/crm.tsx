@@ -83,6 +83,7 @@ import { AuthSkeleton, ModuleSkeleton } from './screen-skeletons';
 import { CrmLink } from './crm-nav';
 import { NotificationsBell } from './notifications';
 import { ClientFilters } from './client-filters';
+import { SolicitudOrderPicker } from './solicitud-picker';
 import {
   EMPTY_CLIENT_FILTER,
   matchesClientFilter,
@@ -833,12 +834,14 @@ export default function CRM({
   accountView = 'board',
   accountYear,
   solicitud,
+  agregar,
 }: {
   module: string;
   initialFilter?: string;
   accountView?: AccountView;
   accountYear?: number;
   solicitud?: string;
+  agregar?: boolean;
 }) {
   const viewModule = module === 'tablero' ? 'dashboard' : module;
   const [data, D] = useState<Data | null>(null),
@@ -860,6 +863,8 @@ export default function CRM({
     >(null),
     [configDirty, setConfigDirty] = useState(false),
     [discardOpen, setDiscardOpen] = useState(false),
+    /** Solicitud a sumar a un pedido existente, mientras se elige el pedido. */
+    [solicitudAgregar, setSolicitudAgregar] = useState<OrderPrefill | null>(null),
     [busy, B] = useState(false),
     [selected, S] = useState<string[]>([]),
     [stocked, T] = useState(false),
@@ -949,12 +954,13 @@ export default function CRM({
         );
         const body = (await response.json()) as OrderPrefill & { error?: string };
         if (!response.ok) throw new Error(body.error || 'No se pudo leer la solicitud.');
-        P({ type: 'order', prefill: body });
+        if (agregar) setSolicitudAgregar(body);
+        else P({ type: 'order', prefill: body });
       } catch (e) {
         E(e instanceof Error ? e.message : 'No se pudo leer la solicitud.');
       }
     })();
-  }, [solicitud, authMode, data]);
+  }, [solicitud, agregar, authMode, data]);
   useEffect(() => {
     const context = (
       document as Document & {
@@ -3117,6 +3123,21 @@ export default function CRM({
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+        {solicitudAgregar && data ? (
+          <SolicitudOrderPicker
+            prefill={solicitudAgregar}
+            data={data}
+            onPick={(order) => {
+              setSolicitudAgregar(null);
+              P({ type: 'order', record: order, editing: true, prefill: solicitudAgregar });
+            }}
+            onNewOrder={() => {
+              setSolicitudAgregar(null);
+              P({ type: 'order', prefill: solicitudAgregar });
+            }}
+            onClose={() => setSolicitudAgregar(null)}
+          />
+        ) : null}
         <AlertDialog
           open={discardOpen}
           onOpenChange={(open) => {

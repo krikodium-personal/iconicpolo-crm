@@ -12,6 +12,7 @@ export default async function Page({
     vista?: string;
     anio?: string;
     solicitud?: string;
+    agregar?: string;
   }>;
 }) {
   const { slug } = await params;
@@ -19,7 +20,7 @@ export default async function Page({
   const moduleRaw = slug?.[0] || 'dashboard';
   if (!modules.includes(moduleRaw as (typeof modules)[number])) notFound();
   const module = moduleRaw === 'tablero' ? 'dashboard' : moduleRaw;
-  const { estado, vista, anio, solicitud } = await searchParams;
+  const { estado, vista, anio, solicitud, agregar } = await searchParams;
   const initialFilter =
     module === 'pedidos' &&
     (ORDER_STATUSES as readonly string[]).includes(estado || '')
@@ -37,6 +38,7 @@ export default async function Page({
       }
       accountYear={Number.isFinite(year) ? year : undefined}
       solicitud={module === 'pedidos' ? solicitud : undefined}
+      agregar={module === 'pedidos' && !!solicitud && agregar === '1'}
     />
   );
 }

@@ -24,6 +24,8 @@ export type CrmRoute = {
   accountYear?: number;
   /** Solicitud del sitio a precargar, del botón del mail al taller. */
   solicitud?: string;
+  /** Botón "Agregar a otro pedido": la solicitud se suma a un pedido existente. */
+  agregar?: boolean;
 };
 
 type CrmNav = CrmRoute & {
@@ -55,6 +57,7 @@ export function parseCrmHref(href: string): CrmRoute {
         : 'board',
     accountYear: Number.isFinite(year) ? year : undefined,
     solicitud: mod === 'pedidos' ? solicitud : undefined,
+    agregar: mod === 'pedidos' && !!solicitud && url.searchParams.get('agregar') === '1',
   };
 }
 
@@ -115,6 +118,7 @@ export function CrmNavProvider({
   accountView = 'board',
   accountYear,
   solicitud,
+  agregar,
   children,
 }: CrmRoute & { children: (route: CrmRoute) => ReactNode }) {
   const [route, setRoute] = useState<CrmRoute>({
@@ -123,6 +127,7 @@ export function CrmNavProvider({
     accountView,
     accountYear,
     solicitud,
+    agregar,
   });
 
   const navigate = useCallback((href: string) => {
