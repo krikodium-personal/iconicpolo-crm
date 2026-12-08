@@ -153,8 +153,6 @@ test('el taco no se repite como texto en las notas del pedido', () => {
         { name: 'Taco', subtitle: 'a medida', details: ['Tamaño: 52"'], disenoTaco: diseno(), imagenes: [] },
       ],
     },
-    'x'.repeat(32),
-    [],
   );
   assert.ok(!notas.includes('Tamaño: 52"'));
 });

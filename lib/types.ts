@@ -15,6 +15,9 @@ export type Contact = {
   email: string;
   website: string;
   whatsapp_group: string;
+  /** País de juego o residencia (clientes). */
+  country?: string;
+  club?: string;
   notes: string;
   fiscal: { name?: string; taxId?: string; address?: string; vat?: string };
   archived: number;

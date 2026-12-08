@@ -168,7 +168,9 @@ export type OrderPrefill = {
     phone: string;
     email: string;
     address: string;
-    /** Club y país: son del cliente, no del pedido, así que van a su ficha. */
+    /** País de juego o residencia, como lo eligió en el sitio. */
+    country: string;
+    club: string;
     notes: string;
   };
   notes: string;
@@ -512,34 +514,16 @@ export function mapearTaco(
 }
 
 /** Club y país del cliente, para la ficha del contacto nuevo. */
-export function notasDeCliente(cliente: SolicitudSitio['cliente']): string {
-  return [
-    cliente.club ? `Club: ${cliente.club}` : '',
-    cliente.country ? `País: ${cliente.country}` : '',
-  ]
-    .filter(Boolean)
-    .join(' · ');
-}
-
-/** El texto que queda en las notas del pedido: la solicitud tal cual llegó. */
-export function notasDeSolicitud(
-  solicitud: SolicitudSitio,
-  solicitudId: string,
-  avisos: string[],
-): string {
-  const partes: string[] = [`Solicitud del sitio ${solicitudId} (${solicitud.creada.slice(0, 10)}).`];
-  const cliente = solicitud.cliente;
-  const datos = [
-    cliente.club ? `Club: ${cliente.club}` : '',
-    cliente.country ? `País: ${cliente.country}` : '',
-    cliente.language === 'en' ? 'Usó el sitio en inglés.' : '',
-  ].filter(Boolean);
-  if (datos.length) partes.push(datos.join(' · '));
-  if (cliente.notes) partes.push(`Notas del cliente: ${cliente.notes}`);
-  if (solicitud.voucher?.codigo)
-    partes.push(
-      `Voucher del cliente: ${solicitud.voucher.codigo} (${solicitud.voucher.descuento / 100}%).`,
-    );
+/**
+ * Las notas del pedido: sólo el mensaje que escribió el cliente. El club y el
+ * país van a la ficha del cliente, el voucher a su campo y los avisos se ven
+ * arriba del formulario. Lo único que se agrega es lo que el CRM no puede
+ * cargar como ítem (monturas, botas, rodilleras), porque si no se perdería.
+ */
+export function notasDeSolicitud(solicitud: SolicitudSitio): string {
+  const partes: string[] = [];
+  const mensaje = solicitud.cliente.notes.trim();
+  if (mensaje) partes.push(mensaje);
   for (const item of solicitud.items) {
     // Cascos y tacos ya viajan en la configuración; el resto sólo existe como texto.
     if (item.diseno || item.disenoTaco) continue;
@@ -547,6 +531,5 @@ export function notasDeSolicitud(
       [`${item.name} (${item.subtitle})`, ...item.details.map((d) => `  - ${d}`)].join('\n'),
     );
   }
-  if (avisos.length) partes.push(['A revisar:', ...avisos.map((a) => `  - ${a}`)].join('\n'));
   return partes.join('\n\n');
 }

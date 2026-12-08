@@ -18,7 +18,6 @@ import { TEMPLATE_IDS } from '@/lib/configure';
 import {
   mapearCasco,
   mapearTaco,
-  notasDeCliente,
   notasDeSolicitud,
   printDelCatalogo,
   type OrderPrefill,
@@ -232,9 +231,11 @@ export async function GET(request: Request) {
       email: solicitud.cliente.email,
       // El sitio no pide dirección.
       address: '',
-      notes: notasDeCliente(solicitud.cliente),
+      country: solicitud.cliente.country || '',
+      club: solicitud.cliente.club || '',
+      notes: '',
     },
-    notes: notasDeSolicitud(solicitud, id, avisos),
+    notes: notasDeSolicitud(solicitud),
     items,
     ...(voucherId ? { voucher_id: voucherId } : {}),
     avisos,

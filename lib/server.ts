@@ -1534,6 +1534,7 @@ async function latestPaymentPartner(orderId: string, excludeId = '') {
 
 export async function allData() {
   await ensureAccountTables();
+  await ensureContactExtras();
   await ensureVouchers();
   await ensureConfiguredCatalog();
   const d = db();
@@ -1726,7 +1727,21 @@ export async function allData() {
     currency: s.results[0] ? obj(s.results[0]).currency : 'ARS',
   };
 }
+/** País y club del cliente: columnas agregadas después. */
+let contactExtrasReady = false;
+export async function ensureContactExtras() {
+  if (contactExtrasReady) return;
+  const names = await columnNames('contacts');
+  const alters = [
+    await addColumn('contacts', names, 'country', "country text NOT NULL DEFAULT ''"),
+    await addColumn('contacts', names, 'club', "club text NOT NULL DEFAULT ''"),
+  ].filter(Boolean);
+  if (alters.length) await db().batch(alters as ReturnType<typeof stmt>[]);
+  contactExtrasReady = true;
+}
+
 export async function contact(b: Record<string, unknown>) {
+  await ensureContactExtras();
   const kind = choice(b.kind, ['supplier', 'customer'], 'Tipo');
   const id = b.id ? str(b.id, 'ID', true) : crypto.randomUUID();
   const name = str(b.name, 'Nombre', true, 150);
@@ -1774,10 +1789,12 @@ export async function contact(b: Record<string, unknown>) {
     groupUrl || '',
     str(b.notes, 'Notas', false, 2000),
     JSON.stringify(f),
+    str(b.country || '', 'País', false, 80),
+    str(b.club || '', 'Club', false, 120),
   ];
   if (b.id) {
     const result = await stmt(
-      'UPDATE contacts SET kind=?,name=?,contact=?,title=?,address=?,phone=?,email=?,website=?,whatsapp_group=?,notes=?,fiscal=?,version=? WHERE id=? AND kind=? AND archived=0',
+      'UPDATE contacts SET kind=?,name=?,contact=?,title=?,address=?,phone=?,email=?,website=?,whatsapp_group=?,notes=?,fiscal=?,country=?,club=?,version=? WHERE id=? AND kind=? AND archived=0',
       ...values,
       integer(b.version, 'Versión') + 1,
       id,
@@ -1786,7 +1803,7 @@ export async function contact(b: Record<string, unknown>) {
     if (!result.meta.changes) throw new Error('Contacto no disponible.');
   } else
     await stmt(
-      'INSERT INTO contacts (kind,name,contact,title,address,phone,email,website,whatsapp_group,notes,fiscal,id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+      'INSERT INTO contacts (kind,name,contact,title,address,phone,email,website,whatsapp_group,notes,fiscal,country,club,id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
       ...values,
       id,
     ).run();
@@ -2031,11 +2048,34 @@ async function customerIdForOrder(b: Record<string, unknown>) {
       website: '',
       whatsapp_group: '',
       notes: draft.notes || '',
+      country: draft.country || '',
+      club: draft.club || '',
       fiscal: {},
     });
     return created.id;
   }
   const customer = str(b.customer_id, 'Cliente', true);
+  // Cliente existente que llegó por una solicitud del sitio: el país y el club
+  // completan su ficha sólo si estaban vacíos.
+  const extra =
+    b.customer_extra && typeof b.customer_extra === 'object'
+      ? (b.customer_extra as Record<string, unknown>)
+      : null;
+  if (extra && customer !== '__new__') {
+    await ensureContactExtras();
+    const country = str(extra.country || '', 'País', false, 80);
+    const club = str(extra.club || '', 'Club', false, 120);
+    // Sólo si cambia algo: cada cambio de contacto sube la versión (lo exige
+    // un trigger) y no conviene invalidar una edición abierta por nada.
+    await stmt(
+      "UPDATE contacts SET country=CASE WHEN country='' THEN ? ELSE country END, club=CASE WHEN club='' THEN ? ELSE club END, version=version+1 WHERE id=? AND kind='customer' AND ((country='' AND ?<>'') OR (club='' AND ?<>''))",
+      country,
+      club,
+      customer,
+      country,
+      club,
+    ).run();
+  }
   if (customer === '__new__')
     throw new Error('Completá los datos del cliente nuevo.');
   if (

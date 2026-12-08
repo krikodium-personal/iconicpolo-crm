@@ -5,7 +5,6 @@ import { cascoPalette, CASCO_PALETTE_IDS } from '../lib/casco-catalog.ts';
 import { configLabels, FONT_DEFAULT, parseCasco, stockKey } from '../lib/configure.ts';
 import {
   mapearCasco,
-  notasDeCliente,
   notasDeSolicitud,
   printDelCatalogo,
   type DisenoSitio,
@@ -225,32 +224,28 @@ test('las notas llevan la solicitud, lo que no es casco y los avisos', () => {
       { name: 'Botas', subtitle: 'Triple cuero', details: ['Alto de caña: 44 cm'], imagenes: [] },
     ],
   };
-  const notas = notasDeSolicitud(solicitud, 'A'.repeat(32), ['Falta el talle.']);
-  assert.ok(notas.includes('A'.repeat(32)));
-  assert.ok(notas.includes('2026-10-06'));
-  assert.ok(notas.includes('El Picaflor'));
-  assert.ok(notas.includes('Para la temporada.'));
+  const notas = notasDeSolicitud(solicitud);
+  // Sólo el mensaje del cliente: nada de id, club, país ni avisos.
+  assert.ok(notas.startsWith('Para la temporada.'));
+  assert.ok(!notas.includes('A'.repeat(32)));
+  assert.ok(!notas.includes('El Picaflor'));
+  assert.ok(!notas.includes('Argentina'));
   // Las botas no se traducen, así que su detalle tiene que quedar escrito.
   assert.ok(notas.includes('Alto de caña: 44 cm'));
-  assert.ok(notas.includes('Falta el talle.'));
   // El casco ya viaja en la configuración: no se repite en las notas.
   assert.ok(!notas.includes('Casquete: Negro'));
 });
 
-test('el club y el país del cliente quedan para su ficha de contacto', () => {
-  const cliente = {
-    name: 'Tony Heguy',
-    email: 'tony@example.com',
-    phone: '+54 11',
-    country: 'Argentina',
-    club: 'El Picaflor',
-    notes: '',
-    language: 'es' as const,
-  };
-  assert.equal(notasDeCliente(cliente), 'Club: El Picaflor · País: Argentina');
-  // Sin esos datos no deja una ficha con separadores sueltos.
-  assert.equal(notasDeCliente({ ...cliente, club: '', country: '' }), '');
-  assert.equal(notasDeCliente({ ...cliente, country: '' }), 'Club: El Picaflor');
+test('sin mensaje ni piezas en texto, las notas quedan vacías', () => {
+  assert.equal(
+    notasDeSolicitud({
+      v: 1,
+      creada: '2026-10-06T12:00:00.000Z',
+      cliente: { name: 'A', email: 'a@example.com', phone: '', country: 'Argentina', club: 'El Picaflor', notes: '  ', language: 'es' },
+      items: [{ name: 'Casco', subtitle: 'H1', details: [], diseno: diseno(), imagenes: [] }],
+    }),
+    '',
+  );
 });
 
 test('el fit system del sitio llega al casco con su color y pasa el parser', () => {

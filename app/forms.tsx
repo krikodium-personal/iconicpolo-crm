@@ -403,6 +403,8 @@ export function ContactForm({
     email: record?.email || '',
     website: record?.website || '',
     whatsapp_group: record?.whatsapp_group || '',
+    country: record?.country || '',
+    club: record?.club || '',
     notes: record?.notes || '',
     fiscal: {
       name: record?.fiscal.name || '',
@@ -479,6 +481,8 @@ export function ContactForm({
               ['email', 'Email'],
               ['address', 'Dirección'],
               ['website', 'Página web (https://…)'],
+              ['country', 'País de juego / residencia'],
+              ['club', 'Club de polo'],
             ] as const)
         ).map(([key, label]) => (
           <Field key={key} label={label} wide={key === 'whatsapp_group'}>
@@ -3155,15 +3159,15 @@ export function OrderForm({
   });
   const activePartners = data.partners.filter((partner) => !partner.archived);
   const orderPriceLists = activePriceLists(data);
-  /**
-   * `notes` no tiene campo en el formulario: viene de la solicitud del sitio
-   * (club y país) y queda en la ficha del cliente nuevo. Desde Clientes se
-   * edita como cualquier otra nota.
-   */
+  /** País y club vienen de la solicitud del sitio y van a la ficha del cliente. */
   const [newCustomer, setNewCustomer] = useState(
     prefill && !prefill.customer_id
-      ? { ...prefill.customer }
-      : { name: '', phone: '', email: '', address: '', notes: '' },
+      ? {
+          ...prefill.customer,
+          country: prefill.customer.country || '',
+          club: prefill.customer.club || '',
+        }
+      : { name: '', phone: '', email: '', address: '', country: '', club: '', notes: '' },
   );
   const [items, I] = useState<DraftItem[]>(
     record?.items.map((i) => {
@@ -3651,6 +3655,11 @@ export function OrderForm({
             ...f,
             customer_id: creatingCustomer ? undefined : f.customer_id,
             customer: creatingCustomer ? newCustomer : undefined,
+            // Cliente que ya existía: la solicitud completa país y club si faltan.
+            customer_extra:
+              !record && prefill?.customer_id && f.customer_id === prefill.customer_id
+                ? { country: prefill.customer.country || '', club: prefill.customer.club || '' }
+                : undefined,
             invoice: sponsor ? 0 : Number(f.invoice),
             paid: paidAmount,
             paid_partner_id: paidAmount > 0 ? f.paid_partner_id : '',
@@ -4030,6 +4039,22 @@ export function OrderForm({
                       ...newCustomer,
                       address: e.target.value,
                     })
+                  }
+                />
+              </Field>
+              <Field label="País de juego / residencia">
+                <input
+                  value={newCustomer.country}
+                  onChange={(e) =>
+                    setNewCustomer({ ...newCustomer, country: e.target.value })
+                  }
+                />
+              </Field>
+              <Field label="Club de polo">
+                <input
+                  value={newCustomer.club}
+                  onChange={(e) =>
+                    setNewCustomer({ ...newCustomer, club: e.target.value })
                   }
                 />
               </Field>
