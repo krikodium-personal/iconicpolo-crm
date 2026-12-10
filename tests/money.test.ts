@@ -75,6 +75,34 @@ test('calculates line sale from a fixed unit price', () => {
   });
 });
 
+test('la lista del pedido descuenta sobre el precio especial', () => {
+  // Caso del pedido de Daniel González: 2 monturas a 370 especial, Good Polo 5%.
+  assert.deepEqual(fixedLineTotals(37_000, 26_000, 2, 500), {
+    total: 70_300,
+    cost: 52_000,
+    profit: 18_300,
+  });
+});
+
+test('desglose con precio especial y lista encima', async () => {
+  const { orderPriceBreakdown } = await import('../lib/money');
+  const items = [
+    { unit_price: 37000, quantity: 2, total: 70300, selections: { sale_mode: 'fixed', price_list_id: 'good' } },
+    // Viejo: precio especial con la lista guardada pero sin descontar.
+    { unit_price: 8000, quantity: 1, total: 8000, selections: { sale_mode: 'fixed', price_list_id: 'good' } },
+  ];
+  const listUnits = [44000, 10000];
+  const out = orderPriceBreakdown(
+    { items },
+    [{ id: 'good', name: 'Good Polo', discount: 500 }],
+    (index) => listUnits[index],
+  );
+  assert.equal(out.subtotal, 88000 + 10000);
+  assert.deepEqual(out.lists, [{ id: 'good', name: 'Good Polo', discount: 500, amount: 3700 }]);
+  assert.equal(out.other, 14000 + 2000);
+  assert.equal(out.subtotal - 3700 - out.other, 70300 + 8000);
+});
+
 test('reports margin over sale and profitability over cost separately', () => {
   assert.equal(margin(10_000, 6_000), 40);
   assert.equal(markup(10_000, 6_000), 66.67);

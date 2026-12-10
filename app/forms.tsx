@@ -3390,8 +3390,13 @@ export function OrderForm({
       }
       if (i.discount_mode === 'fixed') {
         const sale = parseDecimal(i.discount);
+        // La lista del pedido descuenta también sobre el precio especial.
+        const listBp = f.price_list_id
+          ? (data.price_lists || []).find((list) => list.id === f.price_list_id)
+              ?.discount || 0
+          : 0;
         return {
-          ...fixedLineTotals(sale, cost, qty),
+          ...fixedLineTotals(sale, cost, qty, listBp),
           price: sale,
           unitCost: cost,
           ...extra,

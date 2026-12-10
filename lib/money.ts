@@ -115,17 +115,22 @@ export function lineTotals(
     profit: total - cost * quantity,
   };
 }
-/** Totales de línea cuando el precio de venta unitario es fijo (sin % dto.). */
+/**
+ * Totales de línea con precio especial (precio de venta unitario fijo, sin %
+ * dto. del ítem). La lista de precios del pedido se aplica encima: `listBp`
+ * (500 = 5%).
+ */
 export function fixedLineTotals(
   salePrice: number,
   cost: number,
   quantity: number,
+  listBp = 0,
 ) {
   integer(salePrice, 'Precio fijo de venta');
   integer(cost);
   integer(quantity, 'Cantidad', 10000);
   if (!quantity) throw new Error('La cantidad debe ser mayor a cero.');
-  const total = integer(salePrice * quantity);
+  const total = discounted(integer(salePrice * quantity), listBp);
   const lineCost = integer(cost * quantity);
   return {
     total,
@@ -307,11 +312,14 @@ export function orderPriceBreakdown(
     // El total del ítem ya tiene restado el voucher: se separa para mostrarlo aparte.
     const voucherLine = Number(item.selections.voucher_amount) || 0;
     voucher += voucherLine;
-    if (item.selections.sale_mode === 'fixed') {
-      other += listLine - item.total - voucherLine;
-      return;
-    }
-    const afterList = item.unit_price * item.quantity;
+    // Precio especial: unit_price es ese precio y la lista del pedido (si
+    // tiene) descuenta encima. Lo de lista a especial va a "otros".
+    const special = item.selections.sale_mode === 'fixed';
+    if (special) other += listLine - item.unit_price * item.quantity;
+    const afterList = special
+      ? item.total + voucherLine
+      : item.unit_price * item.quantity;
+    const listBase = special ? item.unit_price * item.quantity : listLine;
     const listId = item.selections.price_list_id || '';
     const list = listId ? lists.find((entry) => entry.id === listId) : null;
     if (list) {
@@ -321,10 +329,10 @@ export function orderPriceBreakdown(
         discount: list.discount,
         amount: 0,
       };
-      current.amount += listLine - afterList;
+      current.amount += listBase - afterList;
       byList.set(list.id, current);
-    } else other += listLine - afterList;
-    other += afterList - item.total - voucherLine;
+    } else other += listBase - afterList;
+    if (!special) other += afterList - item.total - voucherLine;
   });
   return {
     subtotal,

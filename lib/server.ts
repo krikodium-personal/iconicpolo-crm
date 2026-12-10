@@ -2321,6 +2321,15 @@ export async function saveOrder(
   if (!itemInputs.length) throw new Error('Agregá al menos un producto.');
   const used = new Set<string>();
   const items: Item[] = [];
+  // Lista del pedido: también descuenta sobre las líneas con precio especial.
+  const fixedListId = str(b.price_list_id || '', 'Lista de precios', false, 64);
+  const fixedListBp = fixedListId
+    ? Number(
+        obj(
+          await stmt('SELECT discount FROM price_lists WHERE id=?', fixedListId).first(),
+        ).discount,
+      ) || 0
+    : 0;
   for (const value of itemInputs) {
     const input = obj(value);
     const old = previous.find((x) => x.id === input.id);
@@ -2614,7 +2623,18 @@ export async function saveOrder(
       );
       unitPrice = saleUnit;
       discount = 0;
-      totals = fixedLineTotals(saleUnit, snapshot.unit_cost, quantity);
+      totals = fixedLineTotals(
+        saleUnit,
+        snapshot.unit_cost,
+        quantity,
+        sponsor ? 0 : fixedListBp,
+      );
+      const { price_list_id: _lineList, ...rest } = snapshot.selections;
+      snapshot = {
+        ...snapshot,
+        selections:
+          fixedListBp && !sponsor ? { ...rest, price_list_id: fixedListId } : rest,
+      };
     } else {
       discount = integer(input.discount, 'Descuento', 10000);
       totals = lineTotals(
