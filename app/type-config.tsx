@@ -25,7 +25,10 @@ function moneyField(value: string) {
 
 function splitModelo(kind: ConfiguredKind | null) {
   if (kind === 'rodillera') {
-    return { baseId: 'modelo_standard', extraIds: ['modelo_premium'] };
+    return {
+      baseId: 'modelo_standard',
+      extraIds: ['modelo_premium', 'modelo_premium_bota'],
+    };
   }
   if (kind === 'casco') {
     return { baseId: 'modelo_standard', extraIds: ['modelo_h1'] };
@@ -93,6 +96,7 @@ export function TypeCards({
           product.attributes['Precio de lista'] === 'Pendiente de definir';
         const extras = product.pricing?.extras || {};
         const premium = extras.modelo_premium;
+        const premiumBota = extras.modelo_premium_bota;
         const h1 = extras.modelo_h1;
         const botaExtras = BOTA_MODELOS.filter(
           (modelo) => modelo.id !== BOTA_BASE_MODELO,
@@ -111,7 +115,7 @@ export function TypeCards({
               {pending
                 ? 'Falta definir el precio base y las variantes.'
                 : kind === 'rodillera' && premium
-                  ? `Standard ${formatMoney(product.price, data.currency)} · Premium ${formatMoney(product.price + premium.price, data.currency)}`
+                  ? `Standard ${formatMoney(product.price, data.currency)} · Premium ${formatMoney(product.price + premium.price, data.currency)}${premiumBota ? ` · Cuero de bota ${formatMoney(product.price + premiumBota.price, data.currency)}` : ''}`
                   : kind === 'casco' && h1
                     ? `Standard ${formatMoney(product.price, data.currency)} · ICONIX ${formatMoney(product.price + h1.price, data.currency)}`
                     : kind === 'bota' && botaExtras.some(Boolean)
@@ -374,7 +378,7 @@ export function TypeConfigForm({
       <ErrorBox message={error} />
       <p className="hint">
         {kind === 'rodillera'
-          ? 'Standard y Premium tienen su propio costo y precio de lista. Iniciales y bordado se suman a ese valor.'
+          ? 'Standard, Premium cuero normal y Premium cuero de bota tienen su propio costo y precio de lista. Iniciales y bordado se suman a ese valor.'
           : kind === 'casco'
             ? 'ICONIX y Standard sin homologar tienen su propio costo y precio de lista. El resto de las variantes se suma a ese valor.'
             : kind === 'bota'

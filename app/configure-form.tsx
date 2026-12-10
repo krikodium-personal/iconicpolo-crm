@@ -45,6 +45,8 @@ import {
   RODILLERA_PLACES,
   RODILLERA_SIZES,
   RODILLERA_TIPOS,
+  RODILLERA_TIPOS_TODOS,
+  rodilleraModeloPriceId,
   cascoCanEnableKind,
   cascoFreeSlots,
   cascoFitSystemPalette,
@@ -1326,7 +1328,15 @@ export function Configurator({
               label="Tipo"
               value={c.tipo}
               onChange={(v) => set({ tipo: v as RodilleraConfig['tipo'] })}
-              options={RODILLERA_TIPOS.map((tipo) => ({
+              options={[
+                ...RODILLERA_TIPOS,
+                // Un registro viejo con «Velcro» lo sigue mostrando.
+                ...RODILLERA_TIPOS_TODOS.filter(
+                  (tipo) =>
+                    tipo.id === c.tipo &&
+                    !RODILLERA_TIPOS.some((offered) => offered.id === tipo.id),
+                ),
+              ].map((tipo) => ({
                 value: tipo.id,
                 label: tipo.label,
               }))}
@@ -1342,9 +1352,9 @@ export function Configurator({
                 label: modelo.label,
               }))}
             />
-            {c.modelo === 'premium' ? (
+            {c.modelo !== 'standard' ? (
               <ExtraNote
-                extra={pricePoint(pricing, 'modelo_premium')}
+                extra={pricePoint(pricing, rodilleraModeloPriceId(c.modelo))}
                 currency={currency}
               />
             ) : null}

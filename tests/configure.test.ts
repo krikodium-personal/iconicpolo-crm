@@ -835,7 +835,7 @@ test('rodillera stock summary hides matching protector color', () => {
   });
   assert.equal(
     text,
-    'Rodillera premium doble velcro chocolate.\nTamaño: mediano',
+    'Rodillera premium cuero normal doble velcro chocolate.\nTamaño: mediano',
   );
 });
 
@@ -850,13 +850,13 @@ test('rodillera stock summary shows a different protector color', () => {
   });
   assert.equal(
     text,
-    'Rodillera premium doble velcro chocolate.\nTamaño: mediano\nProtector centro: negro',
+    'Rodillera premium cuero normal doble velcro chocolate.\nTamaño: mediano\nProtector centro: negro',
   );
 });
 
 test('rodillera defaults are valid and extras start off', () => {
   const config = parseRodillera(defaultRodillera());
-  assert.equal(config.tipo, 'velcro');
+  assert.equal(config.tipo, 'doble_velcro');
   assert.equal(config.modelo, 'standard');
   assert.equal(config.color, 'negro');
   assert.equal(config.tamano, 'mediano');
@@ -1027,9 +1027,27 @@ test('rodillera premium adds its price over standard', () => {
   assert.equal(extraTotals('rodillera', premium, pricing).cost, 2000);
 });
 
+test('rodillera: premium cuero de bota tiene su precio y el velcro simple sigue leyéndose', () => {
+  const bota = parseRodillera({ ...defaultRodillera(), modelo: 'premium_bota', tipo: 'triple_velcro' });
+  const pricing = parsePricing({
+    extras: {
+      modelo_premium: { cost: 5500, price: 7000 },
+      modelo_premium_bota: { cost: 8000, price: 10000 },
+    },
+  });
+  assert.equal(extraTotals('rodillera', bota, pricing).cost, 8000);
+  assert.equal(extraTotals('rodillera', bota, pricing).price, 10000);
+  const labels = configLabels('rodillera', bota);
+  assert.equal(labels.Modelo, 'Premium cuero de bota');
+  assert.equal(labels.Tipo, 'Triple velcro');
+  // Registros viejos con «Velcro» simple siguen siendo válidos.
+  const viejo = parseRodillera({ ...defaultRodillera(), tipo: 'velcro' });
+  assert.equal(configLabels('rodillera', viejo).Tipo, 'Velcro');
+});
+
 test('rodillera labels list the selected options', () => {
   const labels = configLabels('rodillera', defaultRodillera());
-  assert.equal(labels.Tipo, 'Velcro');
+  assert.equal(labels.Tipo, 'Doble velcro');
   assert.equal(labels.Modelo, 'Standard');
   assert.equal(labels.Color, 'Negro');
   assert.equal(labels.Tamaño, 'Mediano');
@@ -1538,3 +1556,18 @@ test('blanco is available in every selectable color palette', () => {
   );
 });
 
+
+test('casco: el extra de softshell sólo suma en el Standard', async () => {
+  const { CASCO_TALLES, defaultConfig, extraTotals, parseConfig, parsePricing } = await import('../lib/configure');
+  const pricing = parsePricing({
+    extras: {
+      modelo_h1: { cost: 20000, price: 30000 },
+      material_softshell: { cost: 1000, price: 2000 },
+    },
+  });
+  const base = { ...(defaultConfig('casco') as Record<string, unknown>), talle: CASCO_TALLES[0] };
+  const standard = parseConfig('casco', { ...base, modelo: 'standard', material: 'softshell' });
+  const h1 = parseConfig('casco', { ...base, modelo: 'h1', material: 'softshell' });
+  assert.equal(extraTotals('casco', standard, pricing).cost, 1000);
+  assert.equal(extraTotals('casco', h1, pricing).cost, 20000);
+});

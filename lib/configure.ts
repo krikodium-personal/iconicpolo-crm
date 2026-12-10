@@ -693,16 +693,33 @@ function monturaColorLabel(id: string, lang: ConfigLang = 'es') {
   return leatherColorLabel(id, lang);
 }
 
+/** Tipos que se ofrecen para pedidos y stock nuevos. */
 export const RODILLERA_TIPOS = [
-  { id: 'velcro', label: 'Velcro' },
   { id: 'doble_velcro', label: 'Doble velcro' },
-  { id: 'hebilla', label: 'Hebilla' },
+  { id: 'triple_velcro', label: 'Triple velcro' },
+  { id: 'hebilla', label: 'Con hebilla' },
 ] as const;
 
+/**
+ * Todos los tipos válidos, con los que ya no se ofrecen: «Velcro» (simple)
+ * queda sólo en registros viejos (stock y pedidos anteriores a 2026-12).
+ */
+export const RODILLERA_TIPOS_TODOS = [
+  ...RODILLERA_TIPOS,
+  { id: 'velcro', label: 'Velcro' },
+] as const;
+
+/** Premium = cuero normal (el id histórico); premium_bota = cuero de bota. */
 export const RODILLERA_MODELOS = [
   { id: 'standard', label: 'Standard' },
-  { id: 'premium', label: 'Premium' },
+  { id: 'premium', label: 'Premium cuero normal' },
+  { id: 'premium_bota', label: 'Premium cuero de bota' },
 ] as const;
+
+/** Clave de precio del modelo (extra sobre Standard). */
+export function rodilleraModeloPriceId(modelo: string) {
+  return `modelo_${modelo}`;
+}
 
 export const RODILLERA_COLORS = [
   { id: 'negro', label: 'Negro' },
@@ -881,7 +898,8 @@ export const REFERENCE_PHOTO_GROUPS: Record<ConfiguredKind, PricedGroup[]> = {
       label: 'Modelo',
       options: [
         { id: 'modelo_standard', label: 'Standard' },
-        { id: 'modelo_premium', label: 'Premium' },
+        { id: 'modelo_premium', label: 'Premium cuero normal' },
+        { id: 'modelo_premium_bota', label: 'Premium cuero de bota' },
       ],
     },
   ],
@@ -975,7 +993,10 @@ export const PRICED_GROUPS: Record<ConfiguredKind, PricedGroup[]> = {
       label: 'Material externo',
       options: HELMET_MATERIALS.map((material) => ({
         id: `material_${material.id}`,
-        label: material.label,
+        label:
+          material.id === 'softshell'
+            ? `${material.label} · sólo Standard`
+            : material.label,
       })),
     },
     {
@@ -1000,7 +1021,8 @@ export const PRICED_GROUPS: Record<ConfiguredKind, PricedGroup[]> = {
       label: 'Modelo',
       options: [
         { id: 'modelo_standard', label: 'Standard' },
-        { id: 'modelo_premium', label: 'Premium' },
+        { id: 'modelo_premium', label: 'Premium cuero normal' },
+        { id: 'modelo_premium_bota', label: 'Premium cuero de bota' },
       ],
     },
     {
@@ -1151,7 +1173,7 @@ export function selectedPriceKeys(
   if (kind === 'rodillera') {
     const config = raw as RodilleraConfig;
     return [
-      ...(config.modelo === 'premium' ? ['modelo_premium'] : []),
+      ...(config.modelo !== 'standard' ? [rodilleraModeloPriceId(config.modelo)] : []),
       ...(config.iniciales ? ['iniciales'] : []),
       ...(config.bordado ? ['bordado'] : []),
     ];
@@ -1185,10 +1207,14 @@ export function selectedPriceKeys(
     ];
   }
   const config = raw as CascoConfig;
+  // El extra de softshell es sólo para el casco Standard: el ICONIX
+  // homologado ya lo incluye en su precio.
+  const material = (key: string) =>
+    config.modelo === 'h1' && key === 'material_softshell' ? [] : [key];
   if (isNewCascoConfig(config)) {
     return [
       ...(config.modelo === 'h1' ? ['modelo_h1'] : []),
-      CASCO_MATERIAL_PRICE_KEY[config.material],
+      ...material(CASCO_MATERIAL_PRICE_KEY[config.material]),
       ...(config.colores.strap ? ['correaje'] : []),
       ...(config.iniciales ? ['iniciales'] : []),
       ...(config.bandera ? ['bandera'] : []),
@@ -1197,7 +1223,7 @@ export function selectedPriceKeys(
   }
   return [
     ...(config.modelo === 'h1' ? ['modelo_h1'] : []),
-    `material_${config.materialExterno}`,
+    ...material(`material_${config.materialExterno}`),
     ...(config.correaje ? ['correaje'] : []),
     ...(config.iniciales ? ['iniciales'] : []),
     ...(config.bandera ? ['bandera'] : []),
@@ -1392,8 +1418,8 @@ export function cascoCanEnableKind(
 }
 
 export type RodilleraConfig = {
-  tipo: 'velcro' | 'doble_velcro' | 'hebilla';
-  modelo: 'standard' | 'premium';
+  tipo: 'velcro' | 'doble_velcro' | 'triple_velcro' | 'hebilla';
+  modelo: 'standard' | 'premium' | 'premium_bota';
   color: LeatherProductColor;
   protectorCentroColor: LeatherProductColor;
   tamano: 'chica' | 'mediano' | 'grande';
@@ -1578,7 +1604,7 @@ export function changeCascoVisera(
 
 export function defaultRodillera(): RodilleraConfig {
   return {
-    tipo: 'velcro',
+    tipo: 'doble_velcro',
     modelo: 'standard',
     color: 'negro',
     protectorCentroColor: 'negro',
@@ -2195,7 +2221,7 @@ export function parseRodillera(raw: unknown): RodilleraConfig {
   const config: RodilleraConfig = {
     tipo: oneOf(
       b.tipo,
-      RODILLERA_TIPOS.map((tipo) => tipo.id),
+      RODILLERA_TIPOS_TODOS.map((tipo) => tipo.id),
       'Tipo',
     ),
     modelo: oneOf(
@@ -2593,6 +2619,7 @@ export function configLabels(
     const tipoEn: Record<string, string> = {
       velcro: 'Velcro',
       doble_velcro: 'Double velcro',
+      triple_velcro: 'Triple velcro',
       hebilla: 'Buckle',
     };
     const colorEn: Record<string, string> = {
@@ -2614,10 +2641,12 @@ export function configLabels(
     labels[key('Tipo', 'Type')] =
       lang === 'en'
         ? tipoEn[c.tipo] || c.tipo
-        : RODILLERA_TIPOS.find((tipo) => tipo.id === c.tipo)?.label || c.tipo;
+        : RODILLERA_TIPOS_TODOS.find((tipo) => tipo.id === c.tipo)?.label || c.tipo;
     labels[key('Modelo', 'Model')] =
-      RODILLERA_MODELOS.find((modelo) => modelo.id === c.modelo)?.label ||
-      c.modelo;
+      lang === 'en'
+        ? RODILLERA_MODELOS_EN[c.modelo] || c.modelo
+        : RODILLERA_MODELOS.find((modelo) => modelo.id === c.modelo)?.label ||
+          c.modelo;
     labels[key('Color', 'Color')] =
       lang === 'en'
         ? colorEn[c.color] || c.color
@@ -3697,13 +3726,22 @@ function summarizeMontura(raw: MonturaConfig, lang: ConfigLang = 'es') {
   return lines.join('\n');
 }
 
+const RODILLERA_MODELOS_EN: Record<string, string> = {
+  standard: 'Standard',
+  premium: 'Premium regular leather',
+  premium_bota: 'Premium boot leather',
+};
+
 function summarizeRodillera(raw: RodilleraConfig, lang: ConfigLang = 'es') {
   const modelo =
-    RODILLERA_MODELOS.find((item) => item.id === raw.modelo)?.label ||
-    raw.modelo;
+    lang === 'en'
+      ? RODILLERA_MODELOS_EN[raw.modelo] || raw.modelo
+      : RODILLERA_MODELOS.find((item) => item.id === raw.modelo)?.label ||
+        raw.modelo;
   const tipoEn: Record<string, string> = {
     velcro: 'Velcro',
     doble_velcro: 'Double velcro',
+    triple_velcro: 'Triple velcro',
     hebilla: 'Buckle',
   };
   const colorEn: Record<string, string> = {
@@ -3720,7 +3758,7 @@ function summarizeRodillera(raw: RodilleraConfig, lang: ConfigLang = 'es') {
   const tipo =
     lang === 'en'
       ? tipoEn[raw.tipo] || raw.tipo
-      : RODILLERA_TIPOS.find((item) => item.id === raw.tipo)?.label || raw.tipo;
+      : RODILLERA_TIPOS_TODOS.find((item) => item.id === raw.tipo)?.label || raw.tipo;
   const color =
     lang === 'en'
       ? colorEn[raw.color] || raw.color
