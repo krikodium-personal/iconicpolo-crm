@@ -138,8 +138,19 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import {
   Plus,
   Trash2,
+  ChevronDown,
   MessageCircle,
   ArrowUpRight,
   Pencil,
@@ -3231,6 +3242,9 @@ export function OrderForm({
   const [busy, B] = useState(false);
   const [error, E] = useState('');
   const [picking, setPicking] = useState<null | 'new' | string>(null);
+  /** Ítems plegados (por key) y el que se está por quitar. */
+  const [folded, setFolded] = useState<Set<string>>(() => new Set());
+  const [removing, setRemoving] = useState<{ key: string; name: string } | null>(null);
   const closed = orderIsLocked(record?.status || '');
   const sponsor = f.kind === 'sponsoreo';
   const configBaselines = useRef<Record<string, string>>({});
@@ -4142,20 +4156,60 @@ export function OrderForm({
                 : null;
             const choices = selecting ? null : loadChoices(i, p);
             return (
-              <div className="order-line" key={i.key}>
+              <div
+                className={`order-line ${folded.has(i.key) ? 'folded' : ''}`}
+                key={i.key}
+              >
                 <div className="section-heading">
                   <b>Ítem {index + 1}</b>
-                  {!closed && (
+                  <div className="order-line-actions">
                     <button
                       type="button"
-                      className="icon-button"
-                      aria-label={`Quitar ítem ${index + 1}`}
-                      onClick={() => I(items.filter((x) => x.key !== i.key))}
+                      className="icon-button order-line-fold"
+                      aria-label={
+                        folded.has(i.key)
+                          ? `Desplegar ítem ${index + 1}`
+                          : `Plegar ítem ${index + 1}`
+                      }
+                      aria-expanded={!folded.has(i.key)}
+                      onClick={() =>
+                        setFolded((current) => {
+                          const next = new Set(current);
+                          if (next.has(i.key)) next.delete(i.key);
+                          else next.add(i.key);
+                          return next;
+                        })
+                      }
                     >
-                      <Trash2 size={16} />
+                      <ChevronDown size={16} />
                     </button>
-                  )}
+                    {!closed && (
+                      <button
+                        type="button"
+                        className="icon-button danger order-line-remove"
+                        aria-label={`Quitar ítem ${index + 1}`}
+                        onClick={() => {
+                          const name = p?.name || i.snapshot?.name || '';
+                          // Un ítem vacío (sin producto elegido) se quita sin preguntar.
+                          if (!i.product_id) I(items.filter((x) => x.key !== i.key));
+                          else setRemoving({ key: i.key, name });
+                        }}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    )}
+                  </div>
                 </div>
+                {folded.has(i.key) && t ? (
+                  <div className="line-summary order-line-folded-summary">
+                    <span>
+                      {i.quantity} × {formatMoney(t.price, data.currency)}
+                    </span>
+                    <span>Costo {formatMoney(t.cost, data.currency)}</span>
+                    <span>Ganancia {formatMoney(t.profit, data.currency)}</span>
+                    <b>{formatMoney(t.total, data.currency)}</b>
+                  </div>
+                ) : null}
                 {selecting ? (
                   <OrderProductPicker
                     data={data}
@@ -4847,6 +4901,34 @@ export function OrderForm({
               </div>
             );
           })}
+          <AlertDialog
+            open={!!removing}
+            onOpenChange={(open) => {
+              if (!open) setRemoving(null);
+            }}
+          >
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Quitar producto del pedido</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {removing?.name ? `Se quita ${removing.name} de este pedido.` : 'Se quita este producto del pedido.'}{' '}
+                  El cambio se aplica cuando guardes el pedido.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                <AlertDialogAction
+                  variant="destructive"
+                  onClick={() => {
+                    if (removing) I(items.filter((x) => x.key !== removing.key));
+                    setRemoving(null);
+                  }}
+                >
+                  Quitar
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
           {!closed && picking === 'new' && (
             <OrderProductPicker
               data={data}

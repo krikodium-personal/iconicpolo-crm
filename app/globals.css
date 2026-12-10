@@ -5348,3 +5348,34 @@ button.order-stock-pick strong,
   font-weight: 600;
   color: var(--primary);
 }
+
+/* Ítems del pedido plegables y botón de quitar en rojo */
+.order-line-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.order-line-remove {
+  border: 1px solid #ead4d4;
+}
+.order-line-fold svg {
+  transition: transform 0.15s ease;
+}
+/* Abajo cuando está plegado; arriba cuando está abierto. */
+.order-line:not(.folded) .order-line-fold svg {
+  transform: rotate(180deg);
+}
+/* Plegado se ve el encabezado, la tarjeta del producto y el resumen. */
+.order-line.folded > :not(.section-heading):not(.order-picked):not(.order-line-folded-summary) {
+  display: none;
+}
+.order-line.folded .order-line-folded-summary {
+  margin-top: 12px;
+}
+.order-line.folded {
+  display: flex;
+  flex-direction: column;
+}
+.order-line.folded .order-line-folded-summary {
+  order: 3;
+}
