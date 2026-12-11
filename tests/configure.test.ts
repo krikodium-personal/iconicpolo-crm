@@ -835,7 +835,7 @@ test('rodillera stock summary hides matching protector color', () => {
   });
   assert.equal(
     text,
-    'Rodillera premium cuero standard doble velcro chocolate.\nTamaño: mediano',
+    'Rodillera premium cuero standard doble velcro chocolate.\nTamaño: mediana (27 cm)',
   );
 });
 
@@ -850,7 +850,7 @@ test('rodillera stock summary shows a different protector color', () => {
   });
   assert.equal(
     text,
-    'Rodillera premium cuero standard doble velcro chocolate.\nTamaño: mediano\nProtector centro: negro',
+    'Rodillera premium cuero standard doble velcro chocolate.\nTamaño: mediana (27 cm)\nProtector centro: negro',
   );
 });
 
@@ -1050,7 +1050,7 @@ test('rodillera labels list the selected options', () => {
   assert.equal(labels.Tipo, 'Doble velcro');
   assert.equal(labels.Modelo, 'Standard');
   assert.equal(labels.Color, 'Negro');
-  assert.equal(labels.Tamaño, 'Mediano');
+  assert.equal(labels.Tamaño, 'Mediana (27 cm)');
   assert.equal(labels['Protector centro'], 'Negro');
   const tabaco = configLabels(
     'rodillera',

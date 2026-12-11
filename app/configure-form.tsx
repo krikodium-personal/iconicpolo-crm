@@ -46,6 +46,9 @@ import {
   RODILLERA_SIZES,
   RODILLERA_TIPOS,
   RODILLERA_TIPOS_TODOS,
+  RODILLERA_TALLES,
+  ajustarTalleRodillera,
+  rodilleraTallesValidos,
   rodilleraComboPriceId,
   RODILLERA_BASE_COMBO,
   cascoCanEnableKind,
@@ -1342,7 +1345,11 @@ export function Configurator({
             <Pick
               label="Modelo"
               value={c.modelo}
-              onChange={(v) => set({ modelo: v as RodilleraConfig['modelo'] })}
+              onChange={(v) =>
+                onChange(
+                  ajustarTalleRodillera({ ...c, modelo: v as RodilleraConfig['modelo'] }),
+                )
+              }
               options={RODILLERA_MODELOS.map((modelo) => ({
                 value: modelo.id,
                 label: modelo.label,
@@ -1359,7 +1366,11 @@ export function Configurator({
             <Pick
               label="Tipo"
               value={c.tipo}
-              onChange={(v) => set({ tipo: v as RodilleraConfig['tipo'] })}
+              onChange={(v) =>
+                onChange(
+                  ajustarTalleRodillera({ ...c, tipo: v as RodilleraConfig['tipo'] }),
+                )
+              }
               options={[
                 ...RODILLERA_TIPOS,
                 // Un registro viejo con «Velcro» lo sigue mostrando.
@@ -1390,11 +1401,19 @@ export function Configurator({
               label="Tamaño"
               value={c.tamano}
               onChange={(v) => set({ tamano: v as RodilleraConfig['tamano'] })}
-              options={RODILLERA_SIZES.map((size) => ({
+              options={RODILLERA_TALLES.filter(
+                (size) =>
+                  rodilleraTallesValidos(c.modelo, c.tipo).includes(size.id) ||
+                  // Un registro viejo con otro tamaño lo sigue mostrando.
+                  size.id === c.tamano,
+              ).map((size) => ({
                 value: size.id,
                 label: size.label,
               }))}
             />
+            {c.tamano === 'a_medida' ? (
+              <p className="hint">Las medidas se coordinan con el cliente.</p>
+            ) : null}
           </Field>
           <Field label="Color protector centro *" wide>
             <Pick

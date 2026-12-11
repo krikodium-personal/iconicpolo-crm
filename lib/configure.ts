@@ -772,6 +772,42 @@ export const RODILLERA_SIZES = [
   { id: 'grande', label: 'Grande' },
 ] as const;
 
+/**
+ * Tamaño de la rodillera (por alto). Standard: chica, mediana o grande.
+ * Premium: tamaño único o a medida. Triple velcro, en cualquier calidad: un
+ * solo tamaño de 32 cm. Las ids viejas (chica/mediano/grande) se mantienen.
+ * Las iniciales y el bordado siguen usando RODILLERA_SIZES.
+ */
+export const RODILLERA_TALLES = [
+  { id: 'chica', label: 'Chica (23 cm)', en: 'Small (23 cm)' },
+  { id: 'mediano', label: 'Mediana (27 cm)', en: 'Medium (27 cm)' },
+  { id: 'grande', label: 'Grande (31 cm)', en: 'Large (31 cm)' },
+  { id: 'unico', label: 'Tamaño único', en: 'One size' },
+  { id: 'a_medida', label: 'A medida', en: 'Made to measure' },
+  { id: 'unico_32', label: 'Único (32 cm)', en: 'One size (32 cm)' },
+] as const;
+
+export type RodilleraTalle = (typeof RODILLERA_TALLES)[number]['id'];
+
+/** Los tamaños que corresponden a esa calidad y cierre. */
+export function rodilleraTallesValidos(
+  modelo: string,
+  tipo: string,
+): RodilleraTalle[] {
+  if (tipo === 'triple_velcro') return ['unico_32'];
+  if (modelo === 'standard') return ['chica', 'mediano', 'grande'];
+  return ['unico', 'a_medida'];
+}
+
+/** Si el tamaño elegido no corresponde a la calidad y el cierre, toma uno que sí. */
+export function ajustarTalleRodillera<T extends { modelo: string; tipo: string; tamano: string }>(
+  c: T,
+): T {
+  const validos = rodilleraTallesValidos(c.modelo, c.tipo);
+  if ((validos as string[]).includes(c.tamano)) return c;
+  return { ...c, tamano: validos.includes('mediano') ? 'mediano' : validos[0] };
+}
+
 export const RODILLERA_PLACES = [
   { id: 'izquierda', label: 'Izquierda' },
   { id: 'derecha', label: 'Derecha' },
@@ -1437,7 +1473,7 @@ export type RodilleraConfig = {
   modelo: 'standard' | 'premium' | 'premium_bota';
   color: LeatherProductColor;
   protectorCentroColor: LeatherProductColor;
-  tamano: 'chica' | 'mediano' | 'grande';
+  tamano: RodilleraTalle;
   iniciales: boolean;
   inicialesTexto: string;
   inicialesColor: string;
@@ -2258,7 +2294,7 @@ export function parseRodillera(raw: unknown): RodilleraConfig {
     ),
     tamano: oneOf(
       b.tamano,
-      RODILLERA_SIZES.map((size) => size.id),
+      RODILLERA_TALLES.map((size) => size.id),
       'Tamaño',
     ),
     iniciales: flag(b.iniciales),
@@ -2674,11 +2710,11 @@ export function configLabels(
         ? colorEn[c.protectorCentroColor] || c.protectorCentroColor
         : RODILLERA_COLORS.find((color) => color.id === c.protectorCentroColor)
             ?.label || c.protectorCentroColor;
-    labels[key('Tamaño', 'Size')] =
-      lang === 'en'
-        ? sizeEn[c.tamano] || c.tamano
-        : RODILLERA_SIZES.find((size) => size.id === c.tamano)?.label ||
-          c.tamano;
+    {
+      const talle = RODILLERA_TALLES.find((size) => size.id === c.tamano);
+      labels[key('Tamaño', 'Size')] =
+        (lang === 'en' ? talle?.en : talle?.label) || c.tamano;
+    }
     if (c.iniciales) {
       const sizeLabel =
         lang === 'en'
@@ -3781,11 +3817,8 @@ function summarizeRodillera(raw: RodilleraConfig, lang: ConfigLang = 'es') {
       ? colorEn[raw.color] || raw.color
       : RODILLERA_COLORS.find((item) => item.id === raw.color)?.label ||
         raw.color;
-  const tamano =
-    lang === 'en'
-      ? sizeEn[raw.tamano] || raw.tamano
-      : RODILLERA_SIZES.find((item) => item.id === raw.tamano)?.label ||
-        raw.tamano;
+  const talle = RODILLERA_TALLES.find((item) => item.id === raw.tamano);
+  const tamano = (lang === 'en' ? talle?.en : talle?.label) || raw.tamano;
   const protector =
     lang === 'en'
       ? colorEn[raw.protectorCentroColor] || raw.protectorCentroColor

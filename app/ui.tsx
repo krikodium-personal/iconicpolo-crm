@@ -497,9 +497,8 @@ export function OrderPayMenu({
   const [busy, setBusy] = useState(false);
   const [picked, setPicked] = useState(value);
   const [amount, setAmount] = useState(decimal(order.paid));
-  const [partnerId, setPartnerId] = useState(
-    order.paid_partner_id || activePartners[0]?.id || '',
-  );
+  // Sin socio preseleccionado: quien cobró se elige a propósito.
+  const [partnerId, setPartnerId] = useState(order.paid_partner_id || '');
   const [error, setError] = useState('');
   async function submit(option: string, paidAmount?: number) {
     if (option !== 'no pagado' && !partnerId) {
@@ -522,6 +521,7 @@ export function OrderPayMenu({
     }
   }
   async function pick(option: string) {
+    // Pago parcial pide el importe antes de guardar; pagado guarda directo.
     if (option === 'pago parcial') {
       setPicked(option);
       setError('');
@@ -540,7 +540,7 @@ export function OrderPayMenu({
         if (next) {
           setPicked(value);
           setAmount(decimal(order.paid));
-          setPartnerId(order.paid_partner_id || activePartners[0]?.id || '');
+          setPartnerId(order.paid_partner_id || '');
           setError('');
         }
       }}
@@ -562,16 +562,40 @@ export function OrderPayMenu({
         <SheetHeader>
           <SheetTitle>Estado de pago</SheetTitle>
           <SheetDescription>
-            Marcá si está cobrado, quién recibió el dinero y, si es parcial, el
-            importe.
+            Elegí qué socio recibió el dinero y marcá si está cobrado. Si es
+            parcial, cargá el importe.
           </SheetDescription>
         </SheetHeader>
+        <label className="status-sheet-amount">
+          Socio que recibió el cobro
+          <select
+            aria-label="Socio que recibió el cobro"
+            value={partnerId}
+            disabled={busy || !activePartners.length}
+            onChange={(e) => setPartnerId(e.target.value)}
+          >
+            <option value="" disabled>
+              {activePartners.length ? 'Elegí un socio' : 'Sin socios activos'}
+            </option>
+            {activePartners.map((partner) => (
+              <option key={partner.id} value={partner.id}>
+                {partner.name}
+              </option>
+            ))}
+          </select>
+        </label>
         <div className="status-sheet-options">
           {['no pagado', 'pago parcial', 'pagado'].map((option) => (
             <button
               key={option}
               type="button"
-              disabled={busy}
+              // Pagado y pago parcial se habilitan recién con el socio elegido.
+              disabled={busy || (option !== 'no pagado' && !partnerId)}
+              title={
+                option !== 'no pagado' && !partnerId
+                  ? 'Primero elegí qué socio recibió el cobro'
+                  : undefined
+              }
               className={`status ${option.replaceAll(' ', '-')}${
                 option === picked ? ' is-current' : ''
               }`}
@@ -581,26 +605,6 @@ export function OrderPayMenu({
             </button>
           ))}
         </div>
-        {picked !== 'no pagado' ? (
-          <label className="status-sheet-amount">
-            Socio que recibió el cobro
-            <select
-              aria-label="Socio que recibió el cobro"
-              value={partnerId}
-              disabled={busy || !activePartners.length}
-              onChange={(e) => setPartnerId(e.target.value)}
-            >
-              {!activePartners.length ? (
-                <option value="">Sin socios activos</option>
-              ) : null}
-              {activePartners.map((partner) => (
-                <option key={partner.id} value={partner.id}>
-                  {partner.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
         {picked === 'pago parcial' ? (
           <>
             <label className="status-sheet-amount">
@@ -614,7 +618,7 @@ export function OrderPayMenu({
             <div className="status-sheet-options">
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || !partnerId}
                 className="status pago-parcial"
                 onClick={() => void savePartial()}
               >
