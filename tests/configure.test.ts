@@ -835,7 +835,7 @@ test('rodillera stock summary hides matching protector color', () => {
   });
   assert.equal(
     text,
-    'Rodillera premium cuero normal doble velcro chocolate.\nTamaño: mediano',
+    'Rodillera premium cuero standard doble velcro chocolate.\nTamaño: mediano',
   );
 });
 
@@ -850,7 +850,7 @@ test('rodillera stock summary shows a different protector color', () => {
   });
   assert.equal(
     text,
-    'Rodillera premium cuero normal doble velcro chocolate.\nTamaño: mediano\nProtector centro: negro',
+    'Rodillera premium cuero standard doble velcro chocolate.\nTamaño: mediano\nProtector centro: negro',
   );
 });
 
@@ -1019,7 +1019,7 @@ test('rodillera premium adds its price over standard', () => {
   });
   const pricing = parsePricing({
     extras: {
-      modelo_premium: { cost: 2000, price: 4000 },
+      combo_premium_doble_velcro: { cost: 2000, price: 4000 },
     },
   });
   assert.equal(extraTotals('rodillera', standard, pricing).price, 0);
@@ -1031,8 +1031,8 @@ test('rodillera: premium cuero de bota tiene su precio y el velcro simple sigue 
   const bota = parseRodillera({ ...defaultRodillera(), modelo: 'premium_bota', tipo: 'triple_velcro' });
   const pricing = parsePricing({
     extras: {
-      modelo_premium: { cost: 5500, price: 7000 },
-      modelo_premium_bota: { cost: 8000, price: 10000 },
+      combo_premium_doble_velcro: { cost: 5500, price: 7000 },
+      combo_premium_bota_triple_velcro: { cost: 8000, price: 10000 },
     },
   });
   assert.equal(extraTotals('rodillera', bota, pricing).cost, 8000);
@@ -1578,4 +1578,25 @@ test('casco: el ICONIX homologado no se puede guardar en tela', async () => {
   const tela = changeCascoMaterial({ ...base, modelo: 'standard' }, 'cloth');
   assert.doesNotThrow(() => parseConfig('casco', tela));
   assert.throws(() => parseConfig('casco', { ...tela, modelo: 'h1' }), /no se hace en tela/);
+});
+
+test('rodillera: cada combinación de modelo y cierre tiene su precio', async () => {
+  const { RODILLERA_COMBOS, defaultRodillera, extraTotals, parsePricing, parseRodillera, selectedPriceKeys } = await import('../lib/configure');
+  assert.equal(RODILLERA_COMBOS.length, 9);
+  const pricing = parsePricing({
+    extras: {
+      combo_standard_hebilla: { cost: 500, price: 1000 },
+      combo_premium_doble_velcro: { cost: 5500, price: 7000 },
+    },
+  });
+  const base = parseRodillera(defaultRodillera());
+  assert.deepEqual(selectedPriceKeys('rodillera', base), []);
+  const hebilla = parseRodillera({ ...defaultRodillera(), tipo: 'hebilla' });
+  assert.equal(extraTotals('rodillera', hebilla, pricing).price, 1000);
+  // El velcro simple viejo cotiza como doble velcro.
+  const viejo = parseRodillera({ ...defaultRodillera(), modelo: 'premium', tipo: 'velcro' });
+  assert.equal(extraTotals('rodillera', viejo, pricing).price, 7000);
+  // Una combinación sin precio cargado queda pendiente.
+  const sinPrecio = parseRodillera({ ...defaultRodillera(), modelo: 'premium_bota', tipo: 'hebilla' });
+  assert.equal(extraTotals('rodillera', sinPrecio, pricing).pending, true);
 });

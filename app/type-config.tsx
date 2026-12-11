@@ -8,6 +8,9 @@ import {
   PRICED_GROUPS,
   REFERENCE_PHOTO_GROUPS,
   botaModeloPriceId,
+  RODILLERA_BASE_COMBO,
+  RODILLERA_COMBOS,
+  rodilleraComboPriceId,
   configuredKindOf,
   configuredProductOf,
   referencePhotoIds,
@@ -26,8 +29,10 @@ function moneyField(value: string) {
 function splitModelo(kind: ConfiguredKind | null) {
   if (kind === 'rodillera') {
     return {
-      baseId: 'modelo_standard',
-      extraIds: ['modelo_premium', 'modelo_premium_bota'],
+      baseId: RODILLERA_BASE_COMBO,
+      extraIds: RODILLERA_COMBOS.map((combo) => combo.id).filter(
+        (id) => id !== RODILLERA_BASE_COMBO,
+      ),
     };
   }
   if (kind === 'casco') {
@@ -95,8 +100,9 @@ export function TypeCards({
           product.attributes.Costo === 'Pendiente de definir' ||
           product.attributes['Precio de lista'] === 'Pendiente de definir';
         const extras = product.pricing?.extras || {};
-        const premium = extras.modelo_premium;
-        const premiumBota = extras.modelo_premium_bota;
+        // Doble velcro como referencia: los otros cierres cambian el precio.
+        const premium = extras[rodilleraComboPriceId('premium', 'doble_velcro')];
+        const premiumBota = extras[rodilleraComboPriceId('premium_bota', 'doble_velcro')];
         const h1 = extras.modelo_h1;
         const botaExtras = BOTA_MODELOS.filter(
           (modelo) => modelo.id !== BOTA_BASE_MODELO,
@@ -115,7 +121,7 @@ export function TypeCards({
               {pending
                 ? 'Falta definir el precio base y las variantes.'
                 : kind === 'rodillera' && premium
-                  ? `Standard ${formatMoney(product.price, data.currency)} · Premium ${formatMoney(product.price + premium.price, data.currency)}${premiumBota ? ` · Cuero de bota ${formatMoney(product.price + premiumBota.price, data.currency)}` : ''}`
+                  ? `Doble velcro: Standard ${formatMoney(product.price, data.currency)} · Premium ${formatMoney(product.price + premium.price, data.currency)}${premiumBota ? ` · Cuero de bota ${formatMoney(product.price + premiumBota.price, data.currency)}` : ''}`
                   : kind === 'casco' && h1
                     ? `Standard ${formatMoney(product.price, data.currency)} · ICONIX ${formatMoney(product.price + h1.price, data.currency)}`
                     : kind === 'bota' && botaExtras.some(Boolean)
@@ -378,7 +384,7 @@ export function TypeConfigForm({
       <ErrorBox message={error} />
       <p className="hint">
         {kind === 'rodillera'
-          ? 'Standard, Premium cuero normal y Premium cuero de bota tienen su propio costo y precio de lista. Iniciales y bordado se suman a ese valor.'
+          ? 'Cada combinación de modelo y cierre tiene su propio costo y precio de lista. Premium cuero standard: 1,4/1,6 mm, curtido vegetal. Premium cuero de bota: 1,8/2,0 mm, curtido al cromo. Iniciales y bordado se suman a ese valor.'
           : kind === 'casco'
             ? 'ICONIX y Standard sin homologar tienen su propio costo y precio de lista. El resto de las variantes se suma a ese valor.'
             : kind === 'bota'

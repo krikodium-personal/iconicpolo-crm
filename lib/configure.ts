@@ -696,8 +696,8 @@ function monturaColorLabel(id: string, lang: ConfigLang = 'es') {
 /** Tipos que se ofrecen para pedidos y stock nuevos. */
 export const RODILLERA_TIPOS = [
   { id: 'doble_velcro', label: 'Doble velcro' },
+  { id: 'hebilla', label: 'Velcro y hebilla' },
   { id: 'triple_velcro', label: 'Triple velcro' },
-  { id: 'hebilla', label: 'Con hebilla' },
 ] as const;
 
 /**
@@ -709,17 +709,34 @@ export const RODILLERA_TIPOS_TODOS = [
   { id: 'velcro', label: 'Velcro' },
 ] as const;
 
-/** Premium = cuero normal (el id histórico); premium_bota = cuero de bota. */
+/**
+ * Premium = cuero standard (1,4/1,6 mm, curtido vegetal; el id histórico);
+ * premium_bota = cuero de bota (1,8/2,0 mm, curtido al cromo).
+ */
 export const RODILLERA_MODELOS = [
   { id: 'standard', label: 'Standard' },
-  { id: 'premium', label: 'Premium cuero normal' },
+  { id: 'premium', label: 'Premium cuero standard' },
   { id: 'premium_bota', label: 'Premium cuero de bota' },
 ] as const;
 
-/** Clave de precio del modelo (extra sobre Standard). */
-export function rodilleraModeloPriceId(modelo: string) {
-  return `modelo_${modelo}`;
+/**
+ * Cada combinación de modelo y cierre tiene su propio precio. La base
+ * (Standard con doble velcro) es el precio del producto; el resto se guarda
+ * como diferencia sobre esa base. El «Velcro» simple de registros viejos
+ * cotiza como doble velcro.
+ */
+export const RODILLERA_BASE_COMBO = 'combo_standard_doble_velcro';
+
+export function rodilleraComboPriceId(modelo: string, tipo: string) {
+  return `combo_${modelo}_${tipo === 'velcro' ? 'doble_velcro' : tipo}`;
 }
+
+export const RODILLERA_COMBOS = RODILLERA_MODELOS.flatMap((modelo) =>
+  RODILLERA_TIPOS.map((tipo) => ({
+    id: rodilleraComboPriceId(modelo.id, tipo.id),
+    label: `${modelo.label} · ${tipo.label}`,
+  })),
+);
 
 export const RODILLERA_COLORS = [
   { id: 'negro', label: 'Negro' },
@@ -898,7 +915,7 @@ export const REFERENCE_PHOTO_GROUPS: Record<ConfiguredKind, PricedGroup[]> = {
       label: 'Modelo',
       options: [
         { id: 'modelo_standard', label: 'Standard' },
-        { id: 'modelo_premium', label: 'Premium cuero normal' },
+        { id: 'modelo_premium', label: 'Premium cuero standard' },
         { id: 'modelo_premium_bota', label: 'Premium cuero de bota' },
       ],
     },
@@ -1018,12 +1035,8 @@ export const PRICED_GROUPS: Record<ConfiguredKind, PricedGroup[]> = {
   rodillera: [
     {
       id: 'modelo',
-      label: 'Modelo',
-      options: [
-        { id: 'modelo_standard', label: 'Standard' },
-        { id: 'modelo_premium', label: 'Premium cuero normal' },
-        { id: 'modelo_premium_bota', label: 'Premium cuero de bota' },
-      ],
+      label: 'Modelo y cierre',
+      options: RODILLERA_COMBOS,
     },
     {
       id: 'extras',
@@ -1173,7 +1186,9 @@ export function selectedPriceKeys(
   if (kind === 'rodillera') {
     const config = raw as RodilleraConfig;
     return [
-      ...(config.modelo !== 'standard' ? [rodilleraModeloPriceId(config.modelo)] : []),
+      ...(rodilleraComboPriceId(config.modelo, config.tipo) !== RODILLERA_BASE_COMBO
+        ? [rodilleraComboPriceId(config.modelo, config.tipo)]
+        : []),
       ...(config.iniciales ? ['iniciales'] : []),
       ...(config.bordado ? ['bordado'] : []),
     ];
@@ -2622,7 +2637,7 @@ export function configLabels(
       velcro: 'Velcro',
       doble_velcro: 'Double velcro',
       triple_velcro: 'Triple velcro',
-      hebilla: 'Buckle',
+      hebilla: 'Velcro & buckle',
     };
     const colorEn: Record<string, string> = {
       negro: 'Black',
@@ -3730,7 +3745,7 @@ function summarizeMontura(raw: MonturaConfig, lang: ConfigLang = 'es') {
 
 const RODILLERA_MODELOS_EN: Record<string, string> = {
   standard: 'Standard',
-  premium: 'Premium regular leather',
+  premium: 'Premium standard leather',
   premium_bota: 'Premium boot leather',
 };
 
@@ -3744,7 +3759,7 @@ function summarizeRodillera(raw: RodilleraConfig, lang: ConfigLang = 'es') {
     velcro: 'Velcro',
     doble_velcro: 'Double velcro',
     triple_velcro: 'Triple velcro',
-    hebilla: 'Buckle',
+    hebilla: 'Velcro & buckle',
   };
   const colorEn: Record<string, string> = {
     negro: 'Black',

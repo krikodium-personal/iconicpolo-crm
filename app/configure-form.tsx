@@ -46,7 +46,8 @@ import {
   RODILLERA_SIZES,
   RODILLERA_TIPOS,
   RODILLERA_TIPOS_TODOS,
-  rodilleraModeloPriceId,
+  rodilleraComboPriceId,
+  RODILLERA_BASE_COMBO,
   cascoCanEnableKind,
   cascoFreeSlots,
   cascoFitSystemPalette,
@@ -1337,6 +1338,23 @@ export function Configurator({
       <div className="configurator">
         <ReferenceShots kind="rodillera" value={c} pricing={pricing} />
         <div className="form-grid">
+          <Field label="Modelo *">
+            <Pick
+              label="Modelo"
+              value={c.modelo}
+              onChange={(v) => set({ modelo: v as RodilleraConfig['modelo'] })}
+              options={RODILLERA_MODELOS.map((modelo) => ({
+                value: modelo.id,
+                label: modelo.label,
+              }))}
+            />
+            {rodilleraComboPriceId(c.modelo, c.tipo) !== RODILLERA_BASE_COMBO ? (
+              <ExtraNote
+                extra={pricePoint(pricing, rodilleraComboPriceId(c.modelo, c.tipo))}
+                currency={currency}
+              />
+            ) : null}
+          </Field>
           <Field label="Tipo *">
             <Pick
               label="Tipo"
@@ -1355,23 +1373,6 @@ export function Configurator({
                 label: tipo.label,
               }))}
             />
-          </Field>
-          <Field label="Modelo *">
-            <Pick
-              label="Modelo"
-              value={c.modelo}
-              onChange={(v) => set({ modelo: v as RodilleraConfig['modelo'] })}
-              options={RODILLERA_MODELOS.map((modelo) => ({
-                value: modelo.id,
-                label: modelo.label,
-              }))}
-            />
-            {c.modelo !== 'standard' ? (
-              <ExtraNote
-                extra={pricePoint(pricing, rodilleraModeloPriceId(c.modelo))}
-                currency={currency}
-              />
-            ) : null}
           </Field>
           <Field label="Color *">
             <Pick
