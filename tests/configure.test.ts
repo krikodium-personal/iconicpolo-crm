@@ -1571,3 +1571,11 @@ test('casco: el extra de softshell sólo suma en el Standard', async () => {
   assert.equal(extraTotals('casco', standard, pricing).cost, 1000);
   assert.equal(extraTotals('casco', h1, pricing).cost, 20000);
 });
+
+test('casco: el ICONIX homologado no se puede guardar en tela', async () => {
+  const { CASCO_TALLES, changeCascoMaterial, defaultCasco, parseConfig } = await import('../lib/configure');
+  const base = { ...defaultCasco(), talle: CASCO_TALLES[0] };
+  const tela = changeCascoMaterial({ ...base, modelo: 'standard' }, 'cloth');
+  assert.doesNotThrow(() => parseConfig('casco', tela));
+  assert.throws(() => parseConfig('casco', { ...tela, modelo: 'h1' }), /no se hace en tela/);
+});

@@ -517,7 +517,15 @@ function CascoConfiguratorNew({
             value={value.modelo}
             onChange={(v) => {
               const modelo = v as CascoConfigV2['modelo'];
-              if (modelo === 'h1') return set({ modelo });
+              if (modelo === 'h1') {
+                // El ICONIX homologado no se hace en tela: pasa a softshell.
+                if (value.material !== 'cloth') return set({ modelo });
+                onChange(changeCascoMaterial({ ...value, modelo }, 'softshell'));
+                setColorResetHint(
+                  'El ICONIX no se hace en tela: pasó a softshell y se reiniciaron los colores.',
+                );
+                return;
+              }
               // El fit system es sólo del ICONIX: el standard no lo lleva.
               const { fitSystem: _color, ...colores } = value.colores;
               onChange({ ...value, modelo, fitSystem: undefined, colores });
@@ -587,15 +595,21 @@ function CascoConfiguratorNew({
                   : 'Los colores de tela se reiniciaron al cambiar el material.',
               );
             }}
-            options={CASCO_MATERIALES.map((item) => ({
+            options={CASCO_MATERIALES.filter(
+              // Tela sólo en el Standard.
+              (item) => item.id !== 'cloth' || value.modelo !== 'h1',
+            ).map((item) => ({
               value: item.id,
               label: item.nombre,
             }))}
           />
-          <ExtraNote
-            extra={pricePoint(pricing, CASCO_MATERIAL_PRICE_KEY[value.material])}
-            currency={currency}
-          />
+          {/* En el ICONIX el softshell no suma. */}
+          {value.modelo === 'h1' && value.material === 'softshell' ? null : (
+            <ExtraNote
+              extra={pricePoint(pricing, CASCO_MATERIAL_PRICE_KEY[value.material])}
+              currency={currency}
+            />
+          )}
         </Field>
       </div>
       {colorResetHint ? <p className="hint">{colorResetHint}</p> : null}

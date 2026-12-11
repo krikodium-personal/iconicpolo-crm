@@ -1864,6 +1864,8 @@ function parseCascoV2(raw: unknown): CascoConfigV2 {
     ['cloth', 'leather', 'softshell', 'prints'] as const,
     'Material',
   );
+  if (b.modelo === 'h1' && material === 'cloth')
+    throw new Error('El ICONIX homologado no se hace en tela: elegí otro material.');
   const coloresRaw =
     b.colores && typeof b.colores === 'object' && !Array.isArray(b.colores)
       ? (b.colores as Record<string, unknown>)
